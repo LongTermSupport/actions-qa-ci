@@ -129,7 +129,7 @@ its page offline.
 - `actionsqaci.actionlint.syntax-check` — A workflow file is valid GitHub Actions workflow syntax
 - `actionsqaci.actionlint.workflow-call` — A reusable-workflow call passes the inputs and secrets the callee declares
 - `actionsqaci.agentSummaryCurrent` — The generated region of CLAUDE.md or AGENTS.md lists the defences this build has and what the project record narrows
-- `actionsqaci.docsOnlyPush` — A push that changes only documentation starts no run: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out
+- `actionsqaci.docsOnlyPush` — A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa docs-only that every other job skips on
 - `actionsqaci.inlineSuppression` — No comment tells zizmor, ratchet or ShellCheck to leave a finding out
 - `actionsqaci.lintCoverage` — Every git-tracked file that is workflow-shaped or action-shaped is analysed, or declared unanalysed with a justification
 - `actionsqaci.nativeSuppressionConfig` — No tool's own configuration file suppresses a finding: zizmor's file, an actionlint ignore, a pinact ignore_actions

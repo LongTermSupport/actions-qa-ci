@@ -2,9 +2,11 @@
 
 ## What it forbids or requires
 
-A workflow triggered on `push` starts no run for a push that changes only documentation. Its
-`push` trigger has a `paths` or `paths-ignore` filter, and that filter, read the way GitHub reads
-it, leaves out every file of a docs-only change.
+A workflow triggered on `push` runs nothing for a push that changes only documentation. Either
+its `push` trigger has a `paths` or `paths-ignore` filter that, read the way GitHub reads it,
+leaves out every file of a docs-only change, or it starts on every push and a first job, the
+gate, lets every other job skip a docs-only change (see "A workflow that must run on every push"
+below).
 
 The check does not compare patterns. It takes the files a docs-only change touches and asks, for
 each one alone, whether GitHub would start the workflow: `paths` is read in order, a pattern
@@ -85,6 +87,96 @@ docsOnly:
 ```
 
 `paths-ignore: ["**.md", "docs/**"]` is enough when nothing needs re-including.
+
+### A workflow that must run on every push
+
+A path filter that starts no run is wrong where a branch requires the workflow's jobs as status
+checks: a commit with no run never reports them, so a docs-only commit could never land. Such a
+workflow starts on every push and skips its work instead. Its first job, the gate, runs
+`actions-qa docs-only`, which reads the changed files one a line and prints `docs-only=true` when
+every one is documentation by this rule's own definition (below), and the job exports the answer.
+Every other job needs the gate and skips on its answer, or needs a job that does. GitHub reports
+a skipped job as successful, so a docs-only change passes in the seconds the gate takes:
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions: {}
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs-only: ${{ steps.gate.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@<sha> # vX
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: LongTermSupport/actions-qa-ci@<commit of the release tag> # vX.Y.Z
+        with:
+          args: version
+      - id: gate
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # A base git cannot compare with (a new branch, a force push) is not a docs-only change.
+          if changed="$(git diff --name-only "$BASE" "$GITHUB_SHA")"; then
+            printf '%s\n' "$changed" | actions-qa docs-only >> "$GITHUB_OUTPUT"
+          else
+            echo "docs-only=false" >> "$GITHUB_OUTPUT"
+          fi
+  test:
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@<sha> # vX
+        with:
+          persist-credentials: false
+      - run: make test
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - run: make release
+```
+
+Here `release` needs `test`, so it is skipped with it. A file is documentation to
+`actions-qa docs-only` when the `paths` filter
+`["**.md", "docs/**", "!**/CLAUDE.md", "!**/AGENTS.md", "!.claude/**", "!.github/**"]` admits it
+or the record's `docsOnly.paths` names it, and no `docsOnly.inputs` entry names it: the files the
+check probes, so the gate and the check agree. No changed file at all is not a docs-only change.
+
+Make the gate job a required check too. A gate that fails skips every job that needs it, and a
+skipped job reads as passed, so only the gate's own failed check stops that commit.
+
+The check accepts a workflow with a gate when:
+
+- a step of the gate job has an `id` and a `run:` that calls `actions-qa docs-only`, and an
+  output of the job carries `steps.<id>.outputs.docs-only`; else it reports the gate;
+- some job's `if:` reads that output (`needs.<gate>.outputs.<output>`); else it reports the gate,
+  whose answer is never consulted;
+- every other job either needs the gate and has an `if:` that reads its output, or needs a job
+  that skips and has no `always()` or `cancelled()` in its `if:`; else it reports that job.
+
+The `if:` is read as text and not evaluated, so it is not checked to skip on `true` rather than
+`false` (`dbf.json`, `docs-only-gate-condition-not-evaluated`).
 
 ## Exceptions
 
