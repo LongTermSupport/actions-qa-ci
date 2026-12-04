@@ -14,6 +14,16 @@
   `actionsqaci.docsOnlyPush` finding at the record. An empty list, a duplicate, an input that
   names a `docsOnly.paths` file or leaves nothing to probe, and an exempt entry outside
   `.github/workflows` are refused.
+- `actions-qa docs-only` reads the files a change touches, one a line on standard input, and
+  prints `docs-only=true` when every one is documentation as `actionsqaci.docsOnlyPush` defines
+  it (the record's `docsOnly.paths` and `docsOnly.inputs` included), else `docs-only=false`; no
+  file at all is `false`. The line is written for `$GITHUB_OUTPUT`.
+- `actionsqaci.docsOnlyPush` accepts a workflow that starts on every push, as one whose jobs are
+  required checks must, when a first job runs `actions-qa docs-only` and exports the answer, and
+  every other job needs it with an `if:` that reads the answer, or needs a job that does without
+  `always()` or `cancelled()`. A skipped job reports success, so a docs-only commit passes at once.
+  A gate whose answer is no job output, or is never consulted, is reported at the gate, and a job
+  that does not skip at the job. The rule's page has a complete example workflow.
 
 ## 0.2.0 — 2026-11-18
 
