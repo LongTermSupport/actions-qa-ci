@@ -93,6 +93,13 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Run:     firstparty.CheckDocsOnlyPush(known),
 		},
 		{
+			// A QA workflow runs in the scope of the change, in full only on a named trigger.
+			Name:    "scopedRun",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckScopedRun(known),
+			Covers:  check.Workflows,
+		},
+		{
 			Name:    "pushConcurrency",
 			Selects: check.IsWorkflow,
 			Run:     firstparty.CheckPushConcurrency,

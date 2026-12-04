@@ -51,8 +51,8 @@
       "description": "actionsqaci.docsOnlyPush stops treating a docsOnly.inputs file as documentation, so a workflow's filter may take it back in, but nothing checks that any workflow does: an input that no push-triggered workflow re-includes is a build input whose change starts no run."
     },
     {
-      "id": "docs-only-gate-condition-not-evaluated",
-      "description": "actionsqaci.docsOnlyPush accepts a job that skips on an actions-qa docs-only gate when it needs the gate and its if: names the gate's output (needs.<gate>.outputs.<output>), read as text with whitespace removed. The expression is not evaluated, so an if: that names the output and still runs for a docs-only change (comparing with 'false', or through another branch of an ||) is taken as skipping, and one that reads the output with the index syntax (needs['gate']) is reported."
+      "id": "scoped-run-expressions-not-evaluated",
+      "description": "actionsqaci.docsOnlyPush and actionsqaci.scopedRun read the actions-qa scope gate's wiring as text with whitespace removed: a job skips documentation when it needs the gate and its if: names the gate's output (needs.<gate>.outputs.<output>), and a job reads the scope when the output reaches its env, with or run, or an if: that also names 'full'. Expressions are not evaluated, so an if: that names the output and still runs for documentation (through another branch of an ||) is taken as skipping, one that reads the output with the index syntax (needs['gate']) is reported, and whether a scoped run does less than a full one is not seen."
     },
     {
       "id": "workflow-run-condition-not-evaluated",

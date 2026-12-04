@@ -1,0 +1,169 @@
+# actionsqaci.scopedRun
+
+## What it forbids or requires
+
+This page is the standard for when CI runs, and how much of it. CI should be as quick as
+possible without any meaningful loss of protection. Every QA workflow decides the scope of a
+change once, in a first job (the scope gate), and every other job acts on that answer:
+
+| Scope     | When                                                       | What runs                                                                                    |
+| --------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `docs`    | every changed file is documentation                        | the gate alone; every other job is skipped, and a skipped job reports success                |
+| `changed` | an ordinary push or pull request                           | the QA, scoped to what the change touches (the changed files or packages and their dependents) |
+| `full`    | a named full-run trigger fires (below)                     | the full, comprehensive suite                                                                |
+
+The named full-run triggers are the only reasons for a full run:
+
+| Trigger          | Fires on                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `release-tag`    | a push of a tag                                                                                           |
+| `release-merge`  | a pull request from a release branch (`fullRun.releaseBranches`) into the default branch                 |
+| `manual`         | a run started by hand (`workflow_dispatch`)                                                               |
+| `judge-change`   | a change to what judges everything: `.github/**` (workflows, this record, linter configuration), the common dependency manifests and lock files (`go.mod`, `go.sum`, `package.json`, `composer.lock`, `Cargo.lock`, `pyproject.toml`, ...), and the files `fullRun.judgePaths` adds (QA configuration, pinned tool versions). A diff cannot bound the effect of these |
+| `scheduled`      | a scheduled run: the weekly safety net for drift no diff shows                                            |
+
+`unknown-change` is not declared. It fires whenever the gate is not told which files changed (a
+new branch, a base git cannot compare with), so a gate that cannot tell runs everything.
+
+`actions-qa scope` makes the decision. It reads the changed files on standard input, one a line,
+and is told the event and refs. It prints `scope=docs|changed|full` and `full-trigger=<name>`
+for `$GITHUB_OUTPUT`. Documentation is what `actionsqaci.docsOnlyPush` defines it to be, and only
+the triggers the project declares fire.
+
+A workflow triggered on `pull_request`, or one with a scope gate, is a QA workflow, and the check
+holds it to the standard:
+
+- **It has a scope gate.** A job has a step with an `id` whose `run:` calls `actions-qa scope`,
+  and a job output carries `steps.<id>.outputs.scope`. A pull-request workflow with no gate is
+  reported at its `pull_request` trigger.
+- **It runs in scope.** Some job's work reads the scope beyond skipping documentation. That
+  means the answer reaches its `env`, `with` or `run`, or its `if:` compares the answer with
+  `'full'`. A gate whose answer only skips documentation is reported, since every other change
+  would then run the full suite.
+- **No condition outside the named set.** An `if:` of a job or a step, other than the gate's,
+  that reads what started the run (`github.event_name`, `github.ref`, `github.ref_name`,
+  `github.ref_type`, `github.head_ref`, `github.base_ref`, `github.event.*`) decides by itself
+  when more runs, and is reported.
+- **Every declared trigger can fire.** `manual` needs `workflow_dispatch`, `scheduled` needs
+  `schedule`, `release-merge` needs `pull_request`, and `release-tag` needs a `push` that admits
+  tags. A trigger the workflow cannot fire is reported at `on:`.
+
+That every other job skips documentation is `actionsqaci.docsOnlyPush`'s to report.
+
+The project record declares the triggers it uses. With no `fullRun` section they are
+`release-tag`, `manual`, `judge-change` and `scheduled`:
+
+```yaml
+version: 1
+fullRun:
+  triggers: [release-merge, manual, judge-change, scheduled]
+  releaseBranches: [chore/release]
+  judgePaths: [internal/toolchain/manifest.json, .golangci.yml]
+```
+
+The record cannot lose protection:
+
+- `judge-change` is always declared.
+- A project that leaves out `scheduled` states why in `unscheduledReason`. The reason is held to
+  the standard of an exception's hazard.
+- `release-merge` needs `releaseBranches`, and `releaseBranches` needs `release-merge`.
+- An unknown or repeated trigger, an empty list and a pattern GitHub's filter language cannot
+  read are refused.
+
+## Hazard
+
+A QA workflow that runs everything on every change spends runner minutes and the contributor's
+waiting time on work that proves nothing new. It also queues every other change behind it. One
+that decides by hand when to run more (`if: github.ref == 'refs/heads/main'`) has a full-run
+policy nobody declared, and no two repositories agree on it. A workflow that never runs in full
+misses what no diff shows: a changed linter configuration, a dependency bump, drift in a tool.
+
+## Correct construction
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+permissions: {}
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      scope: ${{ steps.gate.outputs.scope }}
+    steps:
+      - uses: actions/checkout@<sha> # vX
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: LongTermSupport/actions-qa-ci@<commit of the release tag> # vX.Y.Z
+        with:
+          args: version
+      - id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # No base to compare with (a new branch, a force push, a tag, a schedule): no files,
+          # which scope reads as unknown-change and runs in full.
+          changed=""
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
+          fi
+          printf '%s\n' "$changed" |
+            actions-qa scope --event "$EVENT" --ref "$REF" --head-ref "$HEAD_REF" >> "$GITHUB_OUTPUT"
+  test:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@<sha> # vX
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$SCOPE" = changed ]; then
+            make test-changed BASE="$BASE"
+          else
+            make test
+          fi
+```
+
+The test job runs on `!cancelled()`, so a gate that fails leaves the scope empty. Empty is not
+`docs`, so the job runs, and anything but `changed` is a full run: a broken gate costs time,
+never protection. The refs reach the script through `env`, never written into it, because a
+branch name is the author's to choose. How a scoped run picks its work (changed packages and
+their dependents) is the project's; the check holds that the work reads the scope.
+
+## Exceptions
+
+A workflow that must not follow the standard takes an exception for this identifier and its path,
+stating a hazard, a scope and a decision. A leak scan that must see every push lives in a
+workflow of its own triggered on `push` alone, which this check does not hold to the standard,
+and is exempt from `actionsqaci.docsOnlyPush` under `docsOnly.exempt`.
+
+## Upstream
+
+First-party. The check reads `if:` conditions and job outputs as text, not by evaluating them
+(`dbf.json`, `scoped-run-expressions-not-evaluated`), and cannot see whether a scoped run
+actually does less than a full one.

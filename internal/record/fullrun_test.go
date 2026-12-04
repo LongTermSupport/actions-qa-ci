@@ -1,0 +1,120 @@
+package record_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/LongTermSupport/actions-qa-ci/internal/record"
+)
+
+const unscheduledReason = "The suite is rebuilt nightly by the owning platform team from the same commit"
+
+func TestWithNoFullRunSectionTheStandardTriggersApply(t *testing.T) {
+	rec, err := record.Parse([]byte("version: 1\n"), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{record.TriggerReleaseTag, record.TriggerManual, record.TriggerJudgeChange, record.TriggerScheduled}
+	if got := rec.FullRun.EffectiveTriggers(); !slices.Equal(got, want) {
+		t.Errorf("triggers = %q, want %q", got, want)
+	}
+}
+
+func TestAFullRunSectionDeclaresItsTriggers(t *testing.T) {
+	data := "version: 1\nfullRun:\n  triggers: [release-merge, manual, judge-change, scheduled]\n  releaseBranches: [chore/release]\n  judgePaths: [internal/toolchain/manifest.json]\n"
+	rec, err := record.Parse([]byte(data), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := rec.FullRun
+	if f.Declares(record.TriggerReleaseTag) || !f.Declares(record.TriggerReleaseMerge) {
+		t.Errorf("declares = %q, want release-merge and not release-tag", f.EffectiveTriggers())
+	}
+	if !f.IsReleaseBranch("chore/release") || f.IsReleaseBranch("feature/x") {
+		t.Error("IsReleaseBranch must hold for chore/release alone")
+	}
+	for p, want := range map[string]bool{
+		"internal/toolchain/manifest.json": true,
+		".github/workflows/ci.yml":         true,
+		"go.sum":                           true,
+		"web/package-lock.json":            true,
+		"internal/cli/cli.go":              false,
+		"README.md":                        false,
+	} {
+		if got := f.IsJudge(p); got != want {
+			t.Errorf("IsJudge(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestAFullRunSectionThatLosesProtectionIsRefused(t *testing.T) {
+	cases := map[string]struct {
+		section string
+		mention string
+	}{
+		"no triggers":              {"  triggers: []\n", "triggers is empty"},
+		"an unknown trigger":       {"  triggers: [judge-change, scheduled, nightly]\n", `"nightly" is not one of`},
+		"a trigger twice":          {"  triggers: [judge-change, scheduled, judge-change]\n", "judge-change twice"},
+		"judge-change left out":    {"  triggers: [manual, scheduled]\n", "judge-change"},
+		"no schedule, no reason":   {"  triggers: [judge-change]\n", "unscheduledReason"},
+		"no schedule, weak reason": {"  triggers: [judge-change]\n  unscheduledReason: not needed\n", "unscheduledReason"},
+		"a reason with a schedule": {"  triggers: [judge-change, scheduled]\n  unscheduledReason: " + unscheduledReason + "\n", "unscheduledReason"},
+		"release-merge, no branch": {"  triggers: [release-merge, judge-change, scheduled]\n", "releaseBranches"},
+		"a branch, no merge":       {"  releaseBranches: [chore/release]\n", "releaseBranches"},
+		"a bad judge path":         {"  judgePaths: ['[z-a]']\n", "judgePaths"},
+		"empty judge paths":        {"  judgePaths: []\n", "judgePaths is empty"},
+	}
+
+	for name, c := range cases {
+		_, err := record.Parse([]byte("version: 1\nfullRun:\n"+c.section), everythingIsKnown)
+		if !errors.Is(err, record.ErrInvalid) || !strings.Contains(err.Error(), c.mention) {
+			t.Errorf("%s: error %v, want the record refused mentioning %q", name, err, c.mention)
+		}
+	}
+
+	opted := "version: 1\nfullRun:\n  triggers: [judge-change]\n  unscheduledReason: " + unscheduledReason + "\n"
+	if _, err := record.Parse([]byte(opted), everythingIsKnown); err != nil {
+		t.Errorf("no schedule with a real reason: %v, want it accepted", err)
+	}
+}
+
+func TestTheScopeOfAChangeComesFromTheNamedTriggersAlone(t *testing.T) {
+	rec, err := record.Parse([]byte("version: 1\nfullRun:\n  triggers: [release-tag, release-merge, manual, judge-change, scheduled]\n  releaseBranches: [chore/release]\n"), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	narrow, err := record.Parse([]byte("version: 1\nfullRun:\n  triggers: [judge-change]\n  unscheduledReason: "+unscheduledReason+"\n"), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name    string
+		rec     *record.Record
+		change  record.Change
+		scope   string
+		trigger string
+	}{
+		{"docs alone", rec, record.Change{Event: "push", Ref: "refs/heads/main", Files: []string{"README.md", "docs/a.md"}}, record.ScopeDocs, ""},
+		{"code", rec, record.Change{Event: "pull_request", HeadRef: "feature/x", Files: []string{"main.go", "README.md"}}, record.ScopeChanged, ""},
+		{"a judge file", rec, record.Change{Event: "push", Ref: "refs/heads/main", Files: []string{"main.go", "go.mod"}}, record.ScopeFull, record.TriggerJudgeChange},
+		{"a workflow", rec, record.Change{Event: "pull_request", HeadRef: "feature/x", Files: []string{".github/workflows/ci.yml"}}, record.ScopeFull, record.TriggerJudgeChange},
+		{"a version tag", rec, record.Change{Event: "push", Ref: "refs/tags/v1.2.3", Files: []string{"main.go"}}, record.ScopeFull, record.TriggerReleaseTag},
+		{"the release branch", rec, record.Change{Event: "pull_request", HeadRef: "chore/release", Files: []string{"VERSION"}}, record.ScopeFull, record.TriggerReleaseMerge},
+		{"by hand", rec, record.Change{Event: "workflow_dispatch", Ref: "refs/heads/main"}, record.ScopeFull, record.TriggerManual},
+		{"on the schedule", rec, record.Change{Event: "schedule", Ref: "refs/heads/main"}, record.ScopeFull, record.TriggerScheduled},
+		{"no files known", rec, record.Change{Event: "push", Ref: "refs/heads/main"}, record.ScopeFull, record.TriggerUnknownChange},
+		{"a tag not declared", narrow, record.Change{Event: "push", Ref: "refs/tags/v1.2.3", Files: []string{"main.go"}}, record.ScopeChanged, ""},
+		{"a dispatch not declared", narrow, record.Change{Event: "workflow_dispatch", Ref: "refs/heads/main"}, record.ScopeFull, record.TriggerUnknownChange},
+		{"a judge file, narrow", narrow, record.Change{Event: "push", Ref: "refs/heads/main", Files: []string{"go.sum"}}, record.ScopeFull, record.TriggerJudgeChange},
+	}
+
+	for _, c := range cases {
+		scope, trigger := c.rec.ScopeOf(c.change)
+		if scope != c.scope || trigger != c.trigger {
+			t.Errorf("%s: scope %q, trigger %q; want %q, %q", c.name, scope, trigger, c.scope, c.trigger)
+		}
+	}
+}

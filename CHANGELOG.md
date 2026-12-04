@@ -14,16 +14,26 @@
   `actionsqaci.docsOnlyPush` finding at the record. An empty list, a duplicate, an input that
   names a `docsOnly.paths` file or leaves nothing to probe, and an exempt entry outside
   `.github/workflows` are refused.
-- `actions-qa docs-only` reads the files a change touches, one a line on standard input, and
-  prints `docs-only=true` when every one is documentation as `actionsqaci.docsOnlyPush` defines
-  it (the record's `docsOnly.paths` and `docsOnly.inputs` included), else `docs-only=false`; no
-  file at all is `false`. The line is written for `$GITHUB_OUTPUT`.
+- `actions-qa scope --event E [--ref R] [--head-ref H]` reads the files a change touches, one a
+  line on standard input, and prints `scope=docs|changed|full` and `full-trigger=<name>` for
+  `$GITHUB_OUTPUT`. Documentation is what `actionsqaci.docsOnlyPush` defines (the record's
+  `docsOnly.paths` and `docsOnly.inputs` included). A full run comes only from a named trigger the
+  record declares (`release-tag`, `release-merge`, `manual`, `judge-change`, `scheduled`), or from
+  `unknown-change` when no changed file is given.
+- The project record's `fullRun` section: `triggers` (default `release-tag`, `manual`,
+  `judge-change`, `scheduled`), `releaseBranches`, `judgePaths` and `unscheduledReason`.
+  `judge-change` cannot be left out, leaving out `scheduled` needs a reason, and `release-merge`
+  and `releaseBranches` need each other.
 - `actionsqaci.docsOnlyPush` accepts a workflow that starts on every push, as one whose jobs are
-  required checks must, when a first job runs `actions-qa docs-only` and exports the answer, and
+  required checks must, when a first job runs `actions-qa scope` and exports the answer, and
   every other job needs it with an `if:` that reads the answer, or needs a job that does without
   `always()` or `cancelled()`. A skipped job reports success, so a docs-only commit passes at once.
   A gate whose answer is no job output, or is never consulted, is reported at the gate, and a job
-  that does not skip at the job. The rule's page has a complete example workflow.
+  that does not skip at the job.
+- `actionsqaci.scopedRun` holds every QA workflow (one triggered on `pull_request`, or with a
+  scope gate) to one standard, written on its page: it has a scope gate, some job's work reads
+  the scope, no job or step `if:` decides on what started the run, and every declared full-run
+  trigger can fire. A pull-request workflow with no gate is now a finding.
 
 ## 0.2.0 — 2026-11-18
 

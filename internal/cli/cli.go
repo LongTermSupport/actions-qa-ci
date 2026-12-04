@@ -50,8 +50,9 @@ commands:
                      exit 0 clean, 1 findings, 2 refused, 3 toolchain fault, 4 no verdict
   rule [--format FORMATS] <id> <path>
                      run one rule on one file and print only its findings
-  docs-only          read the changed files from standard input, one a line, and print
-                     docs-only=true when every one is documentation, else docs-only=false
+  scope --event E [--ref R] [--head-ref H]
+                     read the changed files from standard input, one a line, and print
+                     scope=docs|changed|full and the full-run trigger that fired
   help               print this text
 `)
 
@@ -71,7 +72,7 @@ type Env struct {
 	Isolation *Isolation
 	// Extensions are the bundled tools, with their versions, that a SARIF log names.
 	Extensions []output.Extension
-	// Stdin is what `docs-only` reads the changed files from.
+	// Stdin is what `scope` reads the changed files from.
 	Stdin io.Reader
 }
 
@@ -151,8 +152,8 @@ func RunWith(env Env, args []string, stdout, stderr io.Writer) int {
 		return ruleHarness(env, args[1:], stdout, stderr)
 	case "check":
 		return checkCommand(env, args[1:], stdout, stderr)
-	case "docs-only":
-		return docsOnlyCommand(env, args[1:], stdout, stderr)
+	case "scope":
+		return scopeCommand(env, args[1:], stdout, stderr)
 	case "lane":
 		// Not in the usage text: it is how this program runs a lane in a process of its own.
 		return laneCommand(env, args[1:], stdout, stderr)

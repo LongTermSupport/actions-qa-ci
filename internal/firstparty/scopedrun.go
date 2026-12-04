@@ -1,0 +1,223 @@
+package firstparty
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/record"
+)
+
+// ScopedRun is the identifier of the check that a QA workflow runs in the scope of the change,
+// and its full suite only when a named trigger fires.
+const ScopedRun = finding.ToolPrefix + ".scopedRun"
+
+// eventCondition matches an expression that reads what started the run. In a QA workflow such a
+// condition decides, by hand, when more runs: a full-run trigger outside the named set.
+var eventCondition = regexp.MustCompile(`github\.(event_name|ref|ref_name|ref_type|head_ref|base_ref|event\.)`)
+
+// triggerEvents names, for each trigger, the event of on: it needs to fire at all.
+var triggerEvents = map[string]string{
+	record.TriggerManual:       "workflow_dispatch",
+	record.TriggerScheduled:    "schedule",
+	record.TriggerReleaseMerge: "pull_request",
+	record.TriggerReleaseTag:   "push",
+}
+
+// CheckScopedRun is the check on one workflow against the standard of actionsqaci.scopedRun. A
+// workflow that checks pull requests, or has a scope gate, is a QA workflow: it has a gate
+// (a job running actions-qa scope whose answer a job output carries), some job's work reads the
+// scope beyond skipping documentation, no job or step decides by itself on what started the run,
+// and every full-run trigger the record declares can fire.
+func CheckScopedRun(known func(id string) bool) func(file string) ([]finding.Finding, error) {
+	return func(file string) ([]finding.Finding, error) {
+		rec, err := loadRecord(known)
+		if err != nil {
+			return nil, err
+		}
+		top, err := readWorkflow(file)
+		if err != nil || top == nil {
+			return nil, err
+		}
+
+		on := triggers(top)
+		_, jobs := entry(top, "jobs")
+		if jobs == nil || jobs.Kind != yaml.MappingNode {
+			return nil, nil
+		}
+		gates := docsGates(jobs)
+		pr, checksPullRequests := on["pull_request"]
+		if len(gates) == 0 {
+			if !checksPullRequests {
+				return nil, nil
+			}
+			message := fmt.Sprintf("this workflow checks pull requests and has no scope gate, so it runs the same work for every change. Give it a first job that runs actions-qa scope and exports its answer, every other job skipping on scope docs and reading it to choose its work, as `actions-qa rule-doc %s` shows", ScopedRun)
+			f, err := newFinding(ScopedRun, file, pr.line, 1, message)
+			if err != nil {
+				return nil, err
+			}
+
+			return []finding.Finding{f}, nil
+		}
+
+		var found []finding.Finding
+		report := func(line, column int, message string) error {
+			f, err := newFinding(ScopedRun, file, line, column, message)
+			if err == nil {
+				found = append(found, f)
+			}
+
+			return err
+		}
+
+		if err := scopeReadFindings(jobs, gates, report); err != nil {
+			return nil, err
+		}
+		if err := conditionFindings(jobs, gates, report); err != nil {
+			return nil, err
+		}
+		if err := reachFindings(top, on, rec.FullRun, report); err != nil {
+			return nil, err
+		}
+		finding.Sort(found)
+
+		return found, nil
+	}
+}
+
+// scopeReadFindings reports a gate whose answer no job's work reads: every change then runs the
+// same work, which is the full suite on an ordinary change. A job reads it when the answer reaches
+// its steps (env, with, run) or an if: that compares it with 'full'.
+func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, report func(int, int, string) error) error {
+	for id, gate := range gates {
+		if gate.consult == "" {
+			continue // docsOnlyPush reports a gate whose answer is no job output
+		}
+		if readsScope(jobs, gates, gate.consult) {
+			continue
+		}
+		message := fmt.Sprintf("job %s decides the scope of the change, but no job's work reads %s beyond skipping documentation, so every change runs the full suite. Pass it to the QA command (env: {SCOPE: ${{ %s }}}), or run the comprehensive job only when it is 'full'", id, gate.consult, gate.consult)
+		if err := report(gate.key.Line, gate.key.Column, message); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func readsScope(jobs *yaml.Node, gates map[string]docsGate, consult string) bool {
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		if _, isGate := gates[jobs.Content[i].Value]; isGate {
+			continue
+		}
+		body := resolve(jobs.Content[i+1])
+		if body == nil || body.Kind != yaml.MappingNode {
+			continue
+		}
+		for j := 0; j+1 < len(body.Content); j += 2 {
+			key, value := body.Content[j].Value, body.Content[j+1]
+			if key == "if" {
+				text := compact(resolve(value).Value)
+				if strings.Contains(text, consult) && strings.Contains(text, "'full'") {
+					return true
+				}
+
+				continue
+			}
+			if mentions(value, consult) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// mentions says whether a scalar under the node holds the text, whitespace removed.
+func mentions(node *yaml.Node, text string) bool {
+	node = resolve(node)
+	if node == nil {
+		return false
+	}
+	if node.Kind == yaml.ScalarNode {
+		return strings.Contains(compact(node.Value), text)
+	}
+	for _, child := range node.Content {
+		if mentions(child, text) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// conditionFindings reports each if: of a job, or of a step, outside the gate that reads what
+// started the run.
+func conditionFindings(jobs *yaml.Node, gates map[string]docsGate, report func(int, int, string) error) error {
+	check := func(owner *yaml.Node, what string) error {
+		key, condition := entry(owner, "if")
+		if key == nil || condition == nil || condition.Kind != yaml.ScalarNode || !eventCondition.MatchString(condition.Value) {
+			return nil
+		}
+
+		return report(key.Line, key.Column, fmt.Sprintf("%s decides by itself on what started the run (%s), a full-run condition outside the named triggers. Let actions-qa scope decide: declare the trigger in %s (fullRun.triggers: release-tag, release-merge, manual, judge-change, scheduled) and read the scope", what, strings.TrimSpace(condition.Value), record.Path))
+	}
+
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		id := jobs.Content[i].Value
+		if _, isGate := gates[id]; isGate {
+			continue
+		}
+		body := resolve(jobs.Content[i+1])
+		if err := check(body, "job "+id); err != nil {
+			return err
+		}
+		_, steps := entry(body, "steps")
+		if steps == nil || steps.Kind != yaml.SequenceNode {
+			continue
+		}
+		for n, step := range steps.Content {
+			if err := check(step, fmt.Sprintf("step %d of job %s", n+1, id)); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// reachFindings reports, at on:, each declared trigger the workflow's events can never fire.
+func reachFindings(top *yaml.Node, on map[string]trigger, f record.FullRun, report func(int, int, string) error) error {
+	key, value := entry(top, "on")
+	if key == nil || value == nil {
+		return nil
+	}
+	var missing []string
+	for _, name := range f.EffectiveTriggers() {
+		event, needs := triggerEvents[name]
+		if !needs {
+			continue
+		}
+		t, ok := on[event]
+		if !ok || (name == record.TriggerReleaseTag && !admitsTags(t.config)) {
+			missing = append(missing, fmt.Sprintf("%s (needs %s)", name, event))
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+
+	return report(key.Line, key.Column, fmt.Sprintf("the project declares full-run triggers this workflow cannot fire: %s. Add the event (push with tags for release-tag), or, if the project does not use the trigger, leave it out of fullRun.triggers in %s (scheduled with an unscheduledReason)", strings.Join(missing, ", "), record.Path))
+}
+
+// admitsTags says whether a push trigger starts the workflow for a tag.
+func admitsTags(config *yaml.Node) bool {
+	if written(config, "tags") || written(config, "tags-ignore") {
+		return true
+	}
+
+	return !written(config, "branches") && !written(config, "branches-ignore")
+}
