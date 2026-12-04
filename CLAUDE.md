@@ -93,7 +93,8 @@ branch named `feature/…`, `bugfix/…` or `chore/…`; the default branch is `
 - Releasing: `internal/release` decides the version from `CHANGELOG.md` (its package comment is
   the policy) and `actions-qa-dev release` exposes it; `scripts/build-release.sh` builds every
   asset of a release, `.github/workflows/release.yml` proposes and publishes, and CI builds a trial
-  release and runs the root `action.yml` against it on every pull request. `licences/` holds each
+  release and runs the root `action.yml` against it on every full run, which a change to the
+  release path is (`.github/actions-qa-ci.yml`, `fullRun.judgePaths`). `licences/` holds each
   pinned tool's licence at its pinned tag; the program's is `LICENSE`.
 - The only code that reaches the network is `internal/branchprotection`, and only under `check
   --online`: it reads the required status checks of a branch from the GitHub API, sends the token
@@ -129,13 +130,14 @@ its page offline.
 - `actionsqaci.actionlint.syntax-check` — A workflow file is valid GitHub Actions workflow syntax
 - `actionsqaci.actionlint.workflow-call` — A reusable-workflow call passes the inputs and secrets the callee declares
 - `actionsqaci.agentSummaryCurrent` — The generated region of CLAUDE.md or AGENTS.md lists the defences this build has and what the project record narrows
-- `actionsqaci.docsOnlyPush` — A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa docs-only that every other job skips on
+- `actionsqaci.docsOnlyPush` — A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa scope that every other job skips on
 - `actionsqaci.inlineSuppression` — No comment tells zizmor, ratchet or ShellCheck to leave a finding out
 - `actionsqaci.lintCoverage` — Every git-tracked file that is workflow-shaped or action-shaped is analysed, or declared unanalysed with a justification
 - `actionsqaci.nativeSuppressionConfig` — No tool's own configuration file suppresses a finding: zizmor's file, an actionlint ignore, a pinact ignore_actions
 - `actionsqaci.pushConcurrency` — A workflow triggered by a push to main has a concurrency group keyed so that runs on main collapse
 - `actionsqaci.requiredChecks` — Every status check the project record requires is the name of a job in a workflow triggered on pull_request
 - `actionsqaci.scheduleBudget` — A workflow's cron schedules start no more runs a day than the budget, hourly unless the project record states less
+- `actionsqaci.scopedRun` — A QA workflow has an actions-qa scope gate, runs in the scope of the change, and runs its full suite only on a named trigger the project declares
 - `actionsqaci.shellcheck.SC<nnnn>` — Shell in a run: step has no ShellCheck error or warning
 - `actionsqaci.staleException` — Every exception in the project record matches a finding in a full run
 - `actionsqaci.templateDrift` — Each declared copy of a template is byte-identical to its source, and a missing source or copy is a finding

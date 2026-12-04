@@ -1,0 +1,18 @@
+version: 1
+
+# When CI runs its full suite (actionsqaci.scopedRun). A release is cut by a pull request from
+# chore/release, which release.yml builds, so release-pr replaces release-tag. The release path
+# (the pinned tools, the bundle, the installer and the action) is judged by the trial release,
+# which an ordinary change skips, so a change to it runs everything.
+fullRun:
+  triggers: [release-pr, manual, judge-change, scheduled]
+  releaseBranches: [chore/release]
+  judgePaths:
+    - internal/toolchain/manifest.json
+    - action.yml
+    - VERSION
+    - scripts/**
+    - internal/bundle/**
+    - internal/installscript/**
+    - internal/release/**
+    - licences/**

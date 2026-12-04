@@ -154,7 +154,7 @@ func TestADocsOnlyEntryWithoutAReasonIsAnUnjustifiedExceptionFinding(t *testing.
 	}
 }
 
-// The gate shape: a workflow that runs on every push, whose first job asks actions-qa docs-only
+// The gate shape: a workflow that runs on every push, whose first job asks actions-qa scope
 // whether the change is documentation alone and exports the answer, and whose other jobs need it
 // and skip on it. A skipped job reports success, so a required check is met and no run is spent.
 const (
@@ -169,14 +169,14 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      docs-only: ${{ steps.gate.outputs.docs-only }}
+      scope: ${{ steps.gate.outputs.scope }}
     steps:
       - id: gate
-        run: git diff --name-only "$BASE" "$GITHUB_SHA" | actions-qa docs-only >> "$GITHUB_OUTPUT"
+        run: git diff --name-only "$BASE" "$GITHUB_SHA" | actions-qa scope --event "$EVENT" >> "$GITHUB_OUTPUT"
 `
 	gatedTest = `  test:
     needs: changes
-    if: needs.changes.outputs.docs-only != 'true'
+    if: needs.changes.outputs.scope != 'docs'
     runs-on: ubuntu-latest
     steps:
       - run: "true"
@@ -204,13 +204,13 @@ func TestAJobTheGateDoesNotSkipIsAFinding(t *testing.T) {
 	cases := map[string]string{
 		"no needs and no if":                           "  lint:\n" + run,
 		"needs the gate, no if on its answer":          "  lint:\n    needs: changes\n    if: github.ref == 'refs/heads/main'\n" + run,
-		"an if on the answer without needing the gate": "  lint:\n    if: needs.changes.outputs.docs-only != 'true'\n" + run,
+		"an if on the answer without needing the gate": "  lint:\n    if: needs.changes.outputs.scope != 'docs'\n" + run,
 		"needs a gated job but runs always":            "  lint:\n    needs: test\n    if: always()\n" + run,
 	}
 
 	for name, job := range cases {
 		got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: greenGate + job})
-		if len(got) != 1 || got[0].Line != 27 || !strings.Contains(got[0].Message, "lint") || !strings.Contains(got[0].Message, "needs.changes.outputs.docs-only") {
+		if len(got) != 1 || got[0].Line != 27 || !strings.Contains(got[0].Message, "lint") || !strings.Contains(got[0].Message, "needs.changes.outputs.scope") {
 			t.Errorf("%s: findings %v, want one at line 27 naming lint and the gate's answer", name, got)
 		}
 	}
@@ -234,7 +234,7 @@ func TestAGateWhoseAnswerIsNeverConsultedIsAFinding(t *testing.T) {
 }
 
 func TestADocsOnlyStepWhoseAnswerIsNotAJobOutputIsAFinding(t *testing.T) {
-	noOutput := strings.Replace(greenGate, "    outputs:\n      docs-only: ${{ steps.gate.outputs.docs-only }}\n", "", 1)
+	noOutput := strings.Replace(greenGate, "    outputs:\n      scope: ${{ steps.gate.outputs.scope }}\n", "", 1)
 	noID := strings.Replace(greenGate, "      - id: gate\n        run:", "      - run:", 1)
 
 	for name, text := range map[string]string{"no outputs": noOutput, "a step with no id": noID} {
@@ -247,8 +247,8 @@ func TestADocsOnlyStepWhoseAnswerIsNotAJobOutputIsAFinding(t *testing.T) {
 
 func TestWithoutAGateTheFindingNamesTheGateAsTheOtherFix(t *testing.T) {
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: scanEveryPush})
-	if len(got) != 1 || !strings.Contains(got[0].Message, "actions-qa docs-only") {
-		t.Errorf("findings %v, want one naming the actions-qa docs-only gate", got)
+	if len(got) != 1 || !strings.Contains(got[0].Message, "actions-qa scope") {
+		t.Errorf("findings %v, want one naming the actions-qa scope gate", got)
 	}
 }
 

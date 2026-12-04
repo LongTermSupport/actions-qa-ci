@@ -51,7 +51,7 @@ go run ./cmd/actions-qa rules            # every active rule, without running it
 go run ./cmd/actions-qa rule-doc <id>    # the page for a rule identifier, offline
 go run ./cmd/actions-qa check            # every lane over the project's files (-t lane[,lane], --format, path…)
 go run ./cmd/actions-qa rule <id> <path> # one rule on one file, only its findings (--format text|agent|json|github)
-git diff --name-only main | go run ./cmd/actions-qa docs-only  # docs-only=true when every changed file is documentation
+git diff --name-only main | go run ./cmd/actions-qa scope --event push  # scope=docs|changed|full, and the full-run trigger
 go run ./cmd/actions-qa help
 ```
 
@@ -224,10 +224,11 @@ names is linted by actionlint and guarded against inline suppression as a workfl
 guarded as an action when it is named `action.yml` or `action.yaml`. A pattern that names no
 such file is an `actionsqaci.lintCoverage` finding.
 
-Four checks on every workflow hold what starts it, and how often, to a pragmatic CI:
+Five checks on every workflow hold what starts it, and how often, to a pragmatic CI:
 `actionsqaci.docsOnlyPush` (a push of documentation alone runs nothing: a path filter starts no
-run, or, where the jobs are required checks, a first job running `actions-qa docs-only` lets
-every other job skip),
+run, or, where the jobs are required checks, a first job running `actions-qa scope` lets every
+other job skip), `actionsqaci.scopedRun` (a QA workflow runs in the scope of the change, and in
+full only on a named trigger the record's `fullRun` section declares; its page is the standard),
 `actionsqaci.pushConcurrency` (runs on `main` collapse), `actionsqaci.workflowRunFanout` (a job
 started by `workflow_run` runs only on the conclusions it names) and `actionsqaci.scheduleBudget`
 (a schedule starts at most hourly runs). The record's `docsOnly` section adds files a docs-only
