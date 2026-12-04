@@ -354,7 +354,7 @@ func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, m
 }
 
 // docsGateFindings judges a workflow a docs-only change starts by its gate; the first result says
-// whether it has one. A gate is a job that runs actions-qa docs-only and carries the answer in a
+// whether it has one. A gate is a job that runs actions-qa scope and carries the answer in a
 // job output, and every other job skips on it (skipsOnGate). A skipped job reports success, so
 // the run meets a required check without running anything.
 func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, error) {

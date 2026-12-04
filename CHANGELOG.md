@@ -18,11 +18,11 @@
   line on standard input, and prints `scope=docs|changed|full` and `full-trigger=<name>` for
   `$GITHUB_OUTPUT`. Documentation is what `actionsqaci.docsOnlyPush` defines (the record's
   `docsOnly.paths` and `docsOnly.inputs` included). A full run comes only from a named trigger the
-  record declares (`release-tag`, `release-merge`, `manual`, `judge-change`, `scheduled`), or from
+  record declares (`release-tag`, `release-pr`, `manual`, `judge-change`, `scheduled`), or from
   `unknown-change` when no changed file is given.
 - The project record's `fullRun` section: `triggers` (default `release-tag`, `manual`,
   `judge-change`, `scheduled`), `releaseBranches`, `judgePaths` and `unscheduledReason`.
-  `judge-change` cannot be left out, leaving out `scheduled` needs a reason, and `release-merge`
+  `judge-change` cannot be left out, leaving out `scheduled` needs a reason, and `release-pr`
   and `releaseBranches` need each other.
 - `actionsqaci.docsOnlyPush` accepts a workflow that starts on every push, as one whose jobs are
   required checks must, when a first job runs `actions-qa scope` and exports the answer, and
@@ -32,8 +32,11 @@
   that does not skip at the job.
 - `actionsqaci.scopedRun` holds every QA workflow (one triggered on `pull_request`, or with a
   scope gate) to one standard, written on its page: it has a scope gate, some job's work reads
-  the scope, no job or step `if:` decides on what started the run, and every declared full-run
-  trigger can fire. A pull-request workflow with no gate is now a finding.
+  the scope, no QA job (one that needs the gate) or its steps has an `if:` that decides on what
+  started the run, and every declared full-run trigger can fire. A publish job that does not
+  need the gate is not judged. A pull-request workflow with no gate is now a finding.
+  `release-pr` is a pull request whose head is a release branch; a push to the default branch
+  is never a full run by itself.
 
 ## 0.2.0 — 2026-11-18
 

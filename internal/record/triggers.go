@@ -140,7 +140,7 @@ const dstar = "**"
 
 // IsDocumentation says whether a change to the repository-relative path alone is a docs-only
 // change: the path is in DocumentationFilter or the record's paths, and no input names it. It is
-// the answer `actions-qa docs-only` gives, so a gate agrees with what the check probes.
+// the answer `actions-qa scope` gives, so a gate agrees with what the check probes.
 func (d DocsOnly) IsDocumentation(p string) bool {
 	if p == "" || d.IsInput(p) {
 		return false

@@ -11,7 +11,36 @@ import (
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
 
-const pullRequestWorkflow = "name: ci\non: pull_request\npermissions: {}\njobs:\n  build:\n    name: CI\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hello\n"
+// pullRequestWorkflow is a clean pull-request workflow, in the shape actionsqaci.scopedRun holds a
+// QA workflow to: a scope gate, a job named CI that skips on docs and reads the scope, and the
+// events of the default full-run triggers.
+const pullRequestWorkflow = `name: ci
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+permissions: {}
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.gate.outputs.scope }}
+    steps:
+      - id: gate
+        run: git diff --name-only HEAD~1 | actions-qa scope --event pull_request >> "$GITHUB_OUTPUT"
+  build:
+    name: CI
+    needs: scope
+    if: needs.scope.outputs.scope != 'docs'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          SCOPE: ${{ needs.scope.outputs.scope }}
+        run: echo "$SCOPE"
+`
 
 // fakeGitHub is a GitHub that answers the three requests the comparison makes, and counts them.
 type fakeGitHub struct {

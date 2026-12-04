@@ -50,7 +50,7 @@ func TestScopeAnswersDocsChangedOrFullWithTheTrigger(t *testing.T) {
 
 func TestScopeReadsTheRecordForDocsAndFullRuns(t *testing.T) {
 	withRecord(t, "version: 1\ndocsOnly:\n  paths: [CLAUDE/Plan/00001-example/run.bash]\n  inputs:\n    - path: README.md\n      reason: The usage test reads the README examples, so a change to them can break the build\n"+
-		"fullRun:\n  triggers: [release-merge, judge-change, scheduled]\n  releaseBranches: [chore/release]\n  judgePaths: [ruff.toml]\n")
+		"fullRun:\n  triggers: [release-pr, judge-change, scheduled]\n  releaseBranches: [chore/release]\n  judgePaths: [ruff.toml]\n")
 
 	for _, c := range []struct {
 		changed string
@@ -60,7 +60,7 @@ func TestScopeReadsTheRecordForDocsAndFullRuns(t *testing.T) {
 		{"README.md\n", onPush, "scope=changed\nfull-trigger=\n"},
 		{"CLAUDE/Plan/00001-example/run.bash\nnotes/x.md\n", onPush, "scope=docs\nfull-trigger=\n"},
 		{"ruff.toml\n", onPush, "scope=full\nfull-trigger=judge-change\n"},
-		{"VERSION\n", []string{"--event", "pull_request", "--ref", "refs/pull/1/merge", "--head-ref", "chore/release"}, "scope=full\nfull-trigger=release-merge\n"},
+		{"VERSION\n", []string{"--event", "pull_request", "--ref", "refs/pull/1/merge", "--head-ref", "chore/release"}, "scope=full\nfull-trigger=release-pr\n"},
 		{"main.go\n", []string{"--event", "push", "--ref", "refs/tags/v1.0.0"}, "scope=changed\nfull-trigger=\n"},
 	} {
 		if got := scope(t, c.changed, c.args...); got.code != cli.ExitOK || got.stdout != c.answer {

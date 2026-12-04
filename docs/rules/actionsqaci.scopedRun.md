@@ -17,7 +17,7 @@ The named full-run triggers are the only reasons for a full run:
 | Trigger          | Fires on                                                                                                  |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
 | `release-tag`    | a push of a tag                                                                                           |
-| `release-merge`  | a pull request from a release branch (`fullRun.releaseBranches`) into the default branch                 |
+| `release-pr`     | a pull request whose head branch is a release branch (`fullRun.releaseBranches`); a push to the default branch is never full by itself |
 | `manual`         | a run started by hand (`workflow_dispatch`)                                                               |
 | `judge-change`   | a change to what judges everything: `.github/**` (workflows, this record, linter configuration), the common dependency manifests and lock files (`go.mod`, `go.sum`, `package.json`, `composer.lock`, `Cargo.lock`, `pyproject.toml`, ...), and the files `fullRun.judgePaths` adds (QA configuration, pinned tool versions). A diff cannot bound the effect of these |
 | `scheduled`      | a scheduled run: the weekly safety net for drift no diff shows                                            |
@@ -40,12 +40,14 @@ holds it to the standard:
   means the answer reaches its `env`, `with` or `run`, or its `if:` compares the answer with
   `'full'`. A gate whose answer only skips documentation is reported, since every other change
   would then run the full suite.
-- **No condition outside the named set.** An `if:` of a job or a step, other than the gate's,
-  that reads what started the run (`github.event_name`, `github.ref`, `github.ref_name`,
-  `github.ref_type`, `github.head_ref`, `github.base_ref`, `github.event.*`) decides by itself
-  when more runs, and is reported.
+- **No condition outside the named set.** An `if:` of a QA job (one whose `needs` names the
+  gate) or of one of its steps that reads what started the run (`github.event_name`,
+  `github.ref`, `github.ref_name`, `github.ref_type`, `github.head_ref`, `github.base_ref`,
+  `github.event.*`) decides by itself when more runs, and is reported. A job that does not need
+  the gate, such as a publish job that needs the QA jobs and runs on a tag, is not judged
+  (`dbf.json`, `scoped-run-publish-jobs-not-judged`).
 - **Every declared trigger can fire.** `manual` needs `workflow_dispatch`, `scheduled` needs
-  `schedule`, `release-merge` needs `pull_request`, and `release-tag` needs a `push` that admits
+  `schedule`, `release-pr` needs `pull_request`, and `release-tag` needs a `push` that admits
   tags. A trigger the workflow cannot fire is reported at `on:`.
 
 That every other job skips documentation is `actionsqaci.docsOnlyPush`'s to report.
@@ -56,7 +58,7 @@ The project record declares the triggers it uses. With no `fullRun` section they
 ```yaml
 version: 1
 fullRun:
-  triggers: [release-merge, manual, judge-change, scheduled]
+  triggers: [release-pr, manual, judge-change, scheduled]
   releaseBranches: [chore/release]
   judgePaths: [internal/toolchain/manifest.json, .golangci.yml]
 ```
@@ -66,7 +68,7 @@ The record cannot lose protection:
 - `judge-change` is always declared.
 - A project that leaves out `scheduled` states why in `unscheduledReason`. The reason is held to
   the standard of an exception's hazard.
-- `release-merge` needs `releaseBranches`, and `releaseBranches` needs `release-merge`.
+- `release-pr` needs `releaseBranches`, and `releaseBranches` needs `release-pr`.
 - An unknown or repeated trigger, an empty list and a pattern GitHub's filter language cannot
   read are refused.
 
@@ -166,4 +168,5 @@ and is exempt from `actionsqaci.docsOnlyPush` under `docsOnly.exempt`.
 
 First-party. The check reads `if:` conditions and job outputs as text, not by evaluating them
 (`dbf.json`, `scoped-run-expressions-not-evaluated`), and cannot see whether a scoped run
-actually does less than a full one.
+actually does less than a full one. It judges the conditions of QA jobs only, the jobs that need
+the gate (`scoped-run-publish-jobs-not-judged`).

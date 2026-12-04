@@ -21,10 +21,10 @@ var eventCondition = regexp.MustCompile(`github\.(event_name|ref|ref_name|ref_ty
 
 // triggerEvents names, for each trigger, the event of on: it needs to fire at all.
 var triggerEvents = map[string]string{
-	record.TriggerManual:       "workflow_dispatch",
-	record.TriggerScheduled:    "schedule",
-	record.TriggerReleaseMerge: "pull_request",
-	record.TriggerReleaseTag:   "push",
+	record.TriggerManual:     "workflow_dispatch",
+	record.TriggerScheduled:  "schedule",
+	record.TriggerReleasePR:  "pull_request",
+	record.TriggerReleaseTag: "push",
 }
 
 // CheckScopedRun is the check on one workflow against the standard of actionsqaci.scopedRun. A
@@ -154,8 +154,9 @@ func mentions(node *yaml.Node, text string) bool {
 	return false
 }
 
-// conditionFindings reports each if: of a job, or of a step, outside the gate that reads what
-// started the run.
+// conditionFindings reports each if: that reads what started the run, of a QA job (one that needs
+// a scope gate) or of its steps. A job that does not need a gate, such as a publish job after the
+// QA, is not judged (dbf.json, scoped-run-publish-jobs-not-judged).
 func conditionFindings(jobs *yaml.Node, gates map[string]docsGate, report func(int, int, string) error) error {
 	check := func(owner *yaml.Node, what string) error {
 		key, condition := entry(owner, "if")
@@ -163,15 +164,15 @@ func conditionFindings(jobs *yaml.Node, gates map[string]docsGate, report func(i
 			return nil
 		}
 
-		return report(key.Line, key.Column, fmt.Sprintf("%s decides by itself on what started the run (%s), a full-run condition outside the named triggers. Let actions-qa scope decide: declare the trigger in %s (fullRun.triggers: release-tag, release-merge, manual, judge-change, scheduled) and read the scope", what, strings.TrimSpace(condition.Value), record.Path))
+		return report(key.Line, key.Column, fmt.Sprintf("%s decides by itself on what started the run (%s), a full-run condition outside the named triggers. Let actions-qa scope decide: declare the trigger in %s (fullRun.triggers: release-tag, release-pr, manual, judge-change, scheduled) and read the scope", what, strings.TrimSpace(condition.Value), record.Path))
 	}
 
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
 		id := jobs.Content[i].Value
-		if _, isGate := gates[id]; isGate {
+		body := resolve(jobs.Content[i+1])
+		if _, isGate := gates[id]; isGate || !needsAGate(body, gates) {
 			continue
 		}
-		body := resolve(jobs.Content[i+1])
 		if err := check(body, "job "+id); err != nil {
 			return err
 		}
@@ -187,6 +188,21 @@ func conditionFindings(jobs *yaml.Node, gates map[string]docsGate, report func(i
 	}
 
 	return nil
+}
+
+// needsAGate says whether the job names a scope gate in its needs.
+func needsAGate(body *yaml.Node, gates map[string]docsGate) bool {
+	needs, needing := list(body, "needs")
+	if !needing {
+		return false
+	}
+	for _, need := range needs {
+		if _, isGate := gates[need]; isGate {
+			return true
+		}
+	}
+
+	return false
 }
 
 // reachFindings reports, at on:, each declared trigger the workflow's events can never fire.

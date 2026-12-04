@@ -96,6 +96,22 @@ func TestAFullRunConditionOutsideTheNamedTriggersIsAFinding(t *testing.T) {
 	}
 }
 
+// A job that does not need the scope gate is no QA job: publishing after the QA passed decides on
+// the tag or branch by itself, and the check does not judge it (dbf.json,
+// scoped-run-publish-jobs-not-judged). A job that needs the gate among others is a QA job.
+func TestOnlyAJobThatNeedsTheScopeGateIsHeldToTheNamedTriggers(t *testing.T) {
+	publish := greenScoped + "  publish:\n    needs: test\n    if: startsWith(github.ref, 'refs/tags/')\n    runs-on: ubuntu-latest\n    steps:\n      - if: github.event_name == 'push'\n        run: make publish\n"
+	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: publish}); len(got) != 0 {
+		t.Errorf("a publish job that needs the QA job, not the gate: %v, want none", got)
+	}
+
+	qa := greenScoped + "  lint:\n    needs: [test, scope]\n    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-latest\n    steps:\n      - run: make lint\n"
+	got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: qa})
+	if len(got) != 1 || got[0].Line != 32 || !strings.Contains(got[0].Message, "named") {
+		t.Errorf("a job that needs the gate among others: %v, want one at its if: (line 32)", got)
+	}
+}
+
 func TestADeclaredTriggerTheWorkflowCannotFireIsAFinding(t *testing.T) {
 	noSchedule := strings.Replace(greenScoped, "  schedule:\n    - cron: \"17 3 * * 1\"\n", "", 1)
 	got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: noSchedule})

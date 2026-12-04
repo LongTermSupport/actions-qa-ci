@@ -23,14 +23,14 @@ func TestWithNoFullRunSectionTheStandardTriggersApply(t *testing.T) {
 }
 
 func TestAFullRunSectionDeclaresItsTriggers(t *testing.T) {
-	data := "version: 1\nfullRun:\n  triggers: [release-merge, manual, judge-change, scheduled]\n  releaseBranches: [chore/release]\n  judgePaths: [internal/toolchain/manifest.json]\n"
+	data := "version: 1\nfullRun:\n  triggers: [release-pr, manual, judge-change, scheduled]\n  releaseBranches: [chore/release]\n  judgePaths: [internal/toolchain/manifest.json]\n"
 	rec, err := record.Parse([]byte(data), everythingIsKnown)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f := rec.FullRun
-	if f.Declares(record.TriggerReleaseTag) || !f.Declares(record.TriggerReleaseMerge) {
-		t.Errorf("declares = %q, want release-merge and not release-tag", f.EffectiveTriggers())
+	if f.Declares(record.TriggerReleaseTag) || !f.Declares(record.TriggerReleasePR) {
+		t.Errorf("declares = %q, want release-pr and not release-tag", f.EffectiveTriggers())
 	}
 	if !f.IsReleaseBranch("chore/release") || f.IsReleaseBranch("feature/x") {
 		t.Error("IsReleaseBranch must hold for chore/release alone")
@@ -61,7 +61,7 @@ func TestAFullRunSectionThatLosesProtectionIsRefused(t *testing.T) {
 		"no schedule, no reason":   {"  triggers: [judge-change]\n", "unscheduledReason"},
 		"no schedule, weak reason": {"  triggers: [judge-change]\n  unscheduledReason: not needed\n", "unscheduledReason"},
 		"a reason with a schedule": {"  triggers: [judge-change, scheduled]\n  unscheduledReason: " + unscheduledReason + "\n", "unscheduledReason"},
-		"release-merge, no branch": {"  triggers: [release-merge, judge-change, scheduled]\n", "releaseBranches"},
+		"release-pr, no branch":    {"  triggers: [release-pr, judge-change, scheduled]\n", "releaseBranches"},
 		"a branch, no merge":       {"  releaseBranches: [chore/release]\n", "releaseBranches"},
 		"a bad judge path":         {"  judgePaths: ['[z-a]']\n", "judgePaths"},
 		"empty judge paths":        {"  judgePaths: []\n", "judgePaths is empty"},
@@ -81,7 +81,7 @@ func TestAFullRunSectionThatLosesProtectionIsRefused(t *testing.T) {
 }
 
 func TestTheScopeOfAChangeComesFromTheNamedTriggersAlone(t *testing.T) {
-	rec, err := record.Parse([]byte("version: 1\nfullRun:\n  triggers: [release-tag, release-merge, manual, judge-change, scheduled]\n  releaseBranches: [chore/release]\n"), everythingIsKnown)
+	rec, err := record.Parse([]byte("version: 1\nfullRun:\n  triggers: [release-tag, release-pr, manual, judge-change, scheduled]\n  releaseBranches: [chore/release]\n"), everythingIsKnown)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestTheScopeOfAChangeComesFromTheNamedTriggersAlone(t *testing.T) {
 		{"a judge file", rec, record.Change{Event: "push", Ref: "refs/heads/main", Files: []string{"main.go", "go.mod"}}, record.ScopeFull, record.TriggerJudgeChange},
 		{"a workflow", rec, record.Change{Event: "pull_request", HeadRef: "feature/x", Files: []string{".github/workflows/ci.yml"}}, record.ScopeFull, record.TriggerJudgeChange},
 		{"a version tag", rec, record.Change{Event: "push", Ref: "refs/tags/v1.2.3", Files: []string{"main.go"}}, record.ScopeFull, record.TriggerReleaseTag},
-		{"the release branch", rec, record.Change{Event: "pull_request", HeadRef: "chore/release", Files: []string{"VERSION"}}, record.ScopeFull, record.TriggerReleaseMerge},
+		{"the release branch", rec, record.Change{Event: "pull_request", HeadRef: "chore/release", Files: []string{"VERSION"}}, record.ScopeFull, record.TriggerReleasePR},
 		{"by hand", rec, record.Change{Event: "workflow_dispatch", Ref: "refs/heads/main"}, record.ScopeFull, record.TriggerManual},
 		{"on the schedule", rec, record.Change{Event: "schedule", Ref: "refs/heads/main"}, record.ScopeFull, record.TriggerScheduled},
 		{"no files known", rec, record.Change{Event: "push", Ref: "refs/heads/main"}, record.ScopeFull, record.TriggerUnknownChange},

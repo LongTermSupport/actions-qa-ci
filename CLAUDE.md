@@ -93,7 +93,8 @@ branch named `feature/…`, `bugfix/…` or `chore/…`; the default branch is `
 - Releasing: `internal/release` decides the version from `CHANGELOG.md` (its package comment is
   the policy) and `actions-qa-dev release` exposes it; `scripts/build-release.sh` builds every
   asset of a release, `.github/workflows/release.yml` proposes and publishes, and CI builds a trial
-  release and runs the root `action.yml` against it on every pull request. `licences/` holds each
+  release and runs the root `action.yml` against it on every full run, which a change to the
+  release path is (`.github/actions-qa-ci.yml`, `fullRun.judgePaths`). `licences/` holds each
   pinned tool's licence at its pinned tag; the program's is `LICENSE`.
 - The only code that reaches the network is `internal/branchprotection`, and only under `check
   --online`: it reads the required status checks of a branch from the GitHub API, sends the token

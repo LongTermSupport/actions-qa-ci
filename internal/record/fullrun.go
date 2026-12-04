@@ -14,8 +14,8 @@ import (
 const (
 	// TriggerReleaseTag is a push of a tag.
 	TriggerReleaseTag = "release-tag"
-	// TriggerReleaseMerge is a pull request from one of the record's release branches.
-	TriggerReleaseMerge = "release-merge"
+	// TriggerReleasePR is a pull request from one of the record's release branches.
+	TriggerReleasePR = "release-pr"
 	// TriggerManual is a run started by hand (workflow_dispatch).
 	TriggerManual = "manual"
 	// TriggerJudgeChange is a change to what judges everything: workflows, QA configuration,
@@ -36,9 +36,9 @@ const (
 )
 
 // namedTriggers are the triggers a record may declare, in the order they are listed.
-var namedTriggers = []string{TriggerReleaseTag, TriggerReleaseMerge, TriggerManual, TriggerJudgeChange, TriggerScheduled}
+var namedTriggers = []string{TriggerReleaseTag, TriggerReleasePR, TriggerManual, TriggerJudgeChange, TriggerScheduled}
 
-// defaultTriggers are the triggers when the record states none: release-merge needs the record
+// defaultTriggers are the triggers when the record states none: release-pr needs the record
 // to name the release branches.
 var defaultTriggers = []string{TriggerReleaseTag, TriggerManual, TriggerJudgeChange, TriggerScheduled}
 
@@ -62,7 +62,7 @@ const scopedRunID = finding.ToolPrefix + ".scopedRun"
 type FullRun struct {
 	// Triggers are the named triggers the project uses.
 	Triggers []string
-	// ReleaseBranches are patterns (GitHub's filter language) of the branches a release-merge
+	// ReleaseBranches are patterns (GitHub's filter language) of the branches a release-pr
 	// pull request comes from.
 	ReleaseBranches []string
 	// JudgePaths are patterns (GitHub's filter language) of files that judge everything, beyond
@@ -128,7 +128,7 @@ func (f FullRun) IsJudge(p string) bool {
 	return false
 }
 
-// IsReleaseBranch says whether a pull request from the branch is a release merge.
+// IsReleaseBranch says whether a pull request from the branch is release-pr.
 func (f FullRun) IsReleaseBranch(branch string) bool {
 	return branch != "" && ghfilter.Included(f.ReleaseBranches, branch)
 }
@@ -161,12 +161,12 @@ func fullRunFaults(f FullRun) []string {
 		faults = append(faults, "fullRun: triggers leaves out scheduled, the weekly full run that catches drift no diff shows, and unscheduledReason "+reason)
 	}
 
-	merges := slices.Contains(triggers, TriggerReleaseMerge)
+	merges := slices.Contains(triggers, TriggerReleasePR)
 	switch {
 	case merges && len(f.ReleaseBranches) == 0:
-		faults = append(faults, "fullRun: triggers names release-merge, so releaseBranches names the branches a release pull request comes from")
+		faults = append(faults, "fullRun: triggers names release-pr, so releaseBranches names the branches a release pull request comes from")
 	case !merges && f.branchesStated:
-		faults = append(faults, "fullRun: releaseBranches is given, but triggers does not name release-merge; remove one")
+		faults = append(faults, "fullRun: releaseBranches is given, but triggers does not name release-pr; remove one")
 	}
 	faults = append(faults, patternFaults("releaseBranches", f.ReleaseBranches)...)
 
@@ -207,8 +207,8 @@ func (r *Record) ScopeOf(c Change) (string, string) {
 		return ScopeFull, TriggerScheduled
 	case c.Event == "push" && strings.HasPrefix(c.Ref, "refs/tags/") && f.Declares(TriggerReleaseTag):
 		return ScopeFull, TriggerReleaseTag
-	case c.Event == "pull_request" && f.Declares(TriggerReleaseMerge) && f.IsReleaseBranch(c.HeadRef):
-		return ScopeFull, TriggerReleaseMerge
+	case c.Event == "pull_request" && f.Declares(TriggerReleasePR) && f.IsReleaseBranch(c.HeadRef):
+		return ScopeFull, TriggerReleasePR
 	case len(c.Files) == 0:
 		return ScopeFull, TriggerUnknownChange
 	case slices.ContainsFunc(c.Files, f.IsJudge):
