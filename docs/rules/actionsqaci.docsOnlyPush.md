@@ -120,15 +120,26 @@ check probes, so the gate and the check agree.
 
 The check accepts a workflow with a gate when:
 
-- a step of the gate job has an `id` and a `run:` that calls `actions-qa scope`, and an output of
-  the job carries `steps.<id>.outputs.scope`; else it reports the gate;
+- a step of the gate job has an `id` and a `run:` that starts `actions-qa scope` as a command (a
+  line that only echoes or comments its name is no gate), and an output of the job carries
+  `steps.<id>.outputs.scope`; else it reports the gate;
 - some job's `if:` reads that output (`needs.<gate>.outputs.<output>`); else it reports the gate,
   whose answer is never consulted;
-- every other job either needs the gate and has an `if:` that reads its output, or needs a job
-  that skips and has no `always()` or `cancelled()` in its `if:`; else it reports that job.
+- every other job either needs the gate and has an `if:` that skips documentation by it, or needs a
+  job that skips and has no `always()` or `cancelled()` in its `if:`, or reads the answer itself
+  (above); else it reports that job.
 
-The `if:` is read as text and not evaluated, so it is not checked to skip on `docs` rather than
-on another value (`dbf.json`, `scoped-run-expressions-not-evaluated`).
+An `if:` skips documentation when it compares the answer with `'docs'` for inequality (or with
+`'changed'` or `'full'` for equality) and has no `|| true` branch. `== 'docs'`, a bare answer and
+`!= 'docs' || true` are reported: the job runs, or runs only, for documentation.
+
+A job that needs the gate directly must also run when the gate fails: write its `if:` as
+`${{ !cancelled() && needs.<gate>.outputs.scope != 'docs' }}`. Without `!cancelled()` (or
+`always()`), a failed gate skips the job, which reports success, so a broken gate runs nothing. An
+empty answer is not `'docs'`, so the job then runs.
+
+The `if:` is read as text and not evaluated beyond that: a condition that is true or false by other
+means (`dbf.json`, `scoped-run-expressions-not-evaluated`) is not caught.
 
 ## Exceptions
 

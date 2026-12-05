@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- `actionsqaci.docsOnlyPush` and `actionsqaci.scopedRun` read the scope gate by what it does, not by
+  words. A job's skip condition must skip documentation (`!= 'docs'`, or `== 'changed'` or
+  `'full'`): `== 'docs'`, a bare answer and `... || true` are reported. A job that skips on the gate
+  must also run when the gate fails (`!cancelled()` or `always()` in its `if:`); before, a failed
+  gate skipped it and it reported success. `echo actions-qa scope` is no gate. And the scope is
+  read only when the work uses it: an `env` nothing reads and a step `if:` that only compares with
+  `'docs'` no longer satisfy `scopedRun`. A gate job may be run as `go run ./cmd/actions-qa scope`,
+  by a path or with a leading `VAR=value`.
+
 - The default `judge-change` paths now cover what judges everything: `qa/**`, `.golangci.*` and
   `tools.lock`, at the root and nested (`**/qa/**`, `**/.golangci.*`, `**/tools.lock`), beside
   `.github/**`, `go.mod`, `go.sum`, `go.work` and the other manifests. Before, a project had to list

@@ -123,27 +123,88 @@ func readsScope(jobs *yaml.Node, gates map[string]docsGate, consult string) bool
 		if _, isGate := gates[jobs.Content[i].Value]; isGate {
 			continue
 		}
-		body := resolve(jobs.Content[i+1])
-		if body == nil || body.Kind != yaml.MappingNode {
-			continue
-		}
-		for j := 0; j+1 < len(body.Content); j += 2 {
-			key, value := body.Content[j].Value, body.Content[j+1]
-			if key == "if" {
-				text := compact(resolve(value).Value)
-				if strings.Contains(text, consult) && strings.Contains(text, "'full'") {
-					return true
-				}
-
-				continue
-			}
-			if mentions(value, consult) {
-				return true
-			}
+		if jobReadsScope(resolve(jobs.Content[i+1]), consult) {
+			return true
 		}
 	}
 
 	return false
+}
+
+// choosesWork says whether a condition compares the scope with a value that picks what runs: a
+// comparison with 'docs' alone only skips documentation.
+func choosesWork(condition, consult string) bool {
+	text := compact(condition)
+
+	return strings.Contains(text, consult) && (strings.Contains(text, "'full'") || strings.Contains(text, "'changed'") || strings.Contains(text, `"full"`) || strings.Contains(text, `"changed"`))
+}
+
+// jobReadsScope says whether a job's work uses the scope: its if: or a step's chooses by 'full' or
+// 'changed', the answer is passed to a called workflow or an action (with), is written in a script,
+// or reaches an env variable that a step then uses.
+func jobReadsScope(body *yaml.Node, consult string) bool {
+	if body == nil || body.Kind != yaml.MappingNode {
+		return false
+	}
+	if _, condition := entry(body, "if"); condition != nil && choosesWork(resolve(condition).Value, consult) {
+		return true
+	}
+	if _, with := entry(body, "with"); with != nil && mentions(with, consult) {
+		return true
+	}
+	jobVars := envNames(body, consult)
+	_, steps := entry(body, "steps")
+	if steps == nil || steps.Kind != yaml.SequenceNode {
+		return false
+	}
+	for _, step := range steps.Content {
+		step = resolve(step)
+		if _, condition := entry(step, "if"); condition != nil && choosesWork(resolve(condition).Value, consult) {
+			return true
+		}
+		if _, with := entry(step, "with"); with != nil && mentions(with, consult) {
+			return true
+		}
+		_, run := entry(step, "run")
+		script := ""
+		if run != nil && run.Kind == yaml.ScalarNode {
+			script = run.Value
+		}
+		if strings.Contains(compact(script), consult) {
+			return true
+		}
+		if names := append(envNames(step, consult), jobVars...); len(names) > 0 && usesAny(script, names) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// usesAny says whether a script names one of the variables as a word.
+func usesAny(script string, names []string) bool {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = regexp.QuoteMeta(name)
+	}
+
+	return regexp.MustCompile(`\b(` + strings.Join(quoted, "|") + `)\b`).MatchString(script)
+}
+
+// envNames are the env variables of a job or step whose value holds the scope.
+func envNames(owner *yaml.Node, consult string) []string {
+	_, env := entry(owner, "env")
+	if env == nil || env.Kind != yaml.MappingNode {
+		return nil
+	}
+	var names []string
+	for i := 0; i+1 < len(env.Content); i += 2 {
+		if mentions(env.Content[i+1], consult) {
+			names = append(names, env.Content[i].Value)
+		}
+	}
+
+	return names
 }
 
 // mentions says whether a scalar under the node holds the text, whitespace removed.
