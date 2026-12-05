@@ -36,10 +36,13 @@ holds it to the standard:
 - **It has a scope gate.** A job has a step with an `id` whose `run:` calls `actions-qa scope`,
   and a job output carries `steps.<id>.outputs.scope`. A pull-request workflow with no gate is
   reported at its `pull_request` trigger.
-- **It runs in scope.** Some job's work reads the scope beyond skipping documentation. That
-  means the answer reaches its `env`, `with` or `run`, or its `if:` compares the answer with
-  `'full'`. A gate whose answer only skips documentation is reported, since every other change
-  would then run the full suite.
+- **It runs in scope.** Some job's work uses the scope beyond skipping documentation: the answer
+  is passed to a called workflow or action (`with`), written in a script, or reaches an `env`
+  variable that a step's script then uses, or an `if:` of the job or a step chooses by `'full'` or
+  `'changed'`. An `env` entry nothing reads, and an `if:` that only compares with `'docs'`, are not
+  a use. The check reads the workflow as a whole, so one job that uses it satisfies it; it cannot
+  tell which job is the heavy one. A gate whose answer is not used is reported, since every other
+  change would then run the full suite.
 - **No condition outside the named set.** An `if:` of a QA job (one whose `needs` names the
   gate) or of one of its steps that reads what started the run (`github.event_name`,
   `github.ref`, `github.ref_name`, `github.ref_type`, `github.head_ref`, `github.base_ref`, or any

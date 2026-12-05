@@ -33,7 +33,7 @@ jobs:
         run: git diff --name-only "$BASE" "$GITHUB_SHA" | actions-qa scope --event "$EVENT" >> "$GITHUB_OUTPUT"
   test:
     needs: scope
-    if: needs.scope.outputs.scope != 'docs'
+    if: needs.scope.outputs.scope != 'docs' && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -79,13 +79,35 @@ func TestAGatedWorkflowWhoseWorkNeverReadsTheScopeIsAFinding(t *testing.T) {
 	}
 }
 
+// The scope is read when the work uses it: an env entry nothing reads, and a step condition that
+// only skips documentation, are not a read.
+func TestAScopeThatIsNotUsedIsNotRead(t *testing.T) {
+	const used = "      - env:\n          SCOPE: ${{ needs.scope.outputs.scope }}\n        run: make test SCOPE=\"$SCOPE\"\n"
+	cases := map[string]string{
+		"an env nothing uses":         "      - env:\n          SCOPE: ${{ needs.scope.outputs.scope }}\n        run: make test\n",
+		"a step that only skips docs": "      - if: needs.scope.outputs.scope != 'docs'\n        run: make test\n",
+	}
+	for name, step := range cases {
+		text := strings.Replace(greenScoped, used, step, 1)
+		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text})
+		if len(got) != 1 || got[0].Line != 13 {
+			t.Errorf("%s: findings %v, want one at the gate (line 13)", name, got)
+		}
+	}
+
+	byIf := strings.Replace(greenScoped, used, "      - if: needs.scope.outputs.scope == 'full'\n        run: make test-all\n", 1)
+	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: byIf}); len(got) != 0 {
+		t.Errorf("a step that runs on a full scope: %v, want none", got)
+	}
+}
+
 func TestAFullRunConditionOutsideTheNamedTriggersIsAFinding(t *testing.T) {
 	cases := map[string]struct {
 		text string
 		line int
 	}{
 		"a step on the event": {strings.Replace(greenScoped, "        run: make test SCOPE=\"$SCOPE\"\n", "        run: make test SCOPE=\"$SCOPE\"\n      - if: github.event_name == 'push'\n        run: make everything\n", 1), 30},
-		"a job on the branch": {strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs'\n", "    if: needs.scope.outputs.scope != 'docs' && github.ref == 'refs/heads/main'\n", 1), 24},
+		"a job on the branch": {strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n", "    if: needs.scope.outputs.scope != 'docs' && !cancelled() && github.ref == 'refs/heads/main'\n", 1), 24},
 	}
 
 	for name, c := range cases {
@@ -157,13 +179,13 @@ func TestAWorkflowThatOnlyCallsReusableWorkflowsNeedsNoGate(t *testing.T) {
 // Only a condition that names a full-run trigger is outside the named set: a guard on the pull
 // request's origin or draft state is not.
 func TestAnEventConditionThatIsNoFullRunTriggerIsNotAFinding(t *testing.T) {
-	guarded := strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs'\n", "    if: needs.scope.outputs.scope != 'docs' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.fork == false\n", 1)
+	guarded := strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n", "    if: needs.scope.outputs.scope != 'docs' && !cancelled() && github.event.pull_request.draft == false && github.event.pull_request.head.repo.fork == false\n", 1)
 	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: guarded}); len(got) != 0 {
 		t.Errorf("draft and fork guards: %v, want none", got)
 	}
 
 	for _, condition := range []string{"github.event.schedule == '17 3 * * 1'", "github.event.inputs.full == 'true'", "github.event.pull_request.head.ref == 'release'", "github.event.release.prerelease == false", "github.event.workflow_run.conclusion == 'success'", "github.event.before != ''", "github.event.pull_request.draft == false && github.event.action == 'labeled'"} {
-		text := strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs'\n", "    if: needs.scope.outputs.scope != 'docs' && "+condition+"\n", 1)
+		text := strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n", "    if: needs.scope.outputs.scope != 'docs' && !cancelled() && "+condition+"\n", 1)
 		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text}); len(got) != 1 {
 			t.Errorf("%s: %v, want one finding: it names a full-run trigger", condition, got)
 		}

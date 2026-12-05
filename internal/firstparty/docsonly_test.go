@@ -176,7 +176,7 @@ jobs:
 `
 	gatedTest = `  test:
     needs: changes
-    if: needs.changes.outputs.scope != 'docs'
+    if: needs.changes.outputs.scope != 'docs' && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - run: "true"
@@ -204,7 +204,7 @@ func TestAJobTheGateDoesNotSkipIsAFinding(t *testing.T) {
 	cases := map[string]string{
 		"no needs and no if":                           "  lint:\n" + run,
 		"needs the gate, no if on its answer":          "  lint:\n    needs: changes\n    if: github.ref == 'refs/heads/main'\n" + run,
-		"an if on the answer without needing the gate": "  lint:\n    if: needs.changes.outputs.scope != 'docs'\n" + run,
+		"an if on the answer without needing the gate": "  lint:\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n" + run,
 		"needs a gated job but runs always":            "  lint:\n    needs: test\n    if: always()\n" + run,
 	}
 
@@ -219,11 +219,11 @@ func TestAJobTheGateDoesNotSkipIsAFinding(t *testing.T) {
 func TestASkippedReusableCallerOrMatrixJobIsAFinding(t *testing.T) {
 	const call = "    uses: example/repo/.github/workflows/reusable.yml@0123456789abcdef0123456789abcdef01234567\n"
 	cases := map[string]string{
-		"a call that skips on the gate":                 "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n" + call,
-		"a call that needs a skipped job":               "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n  caller:\n    needs: test\n" + call,
-		"a matrix job with no name":                     "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: \"true\"\n",
-		"a call that passes the answer and skips on it": "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n    with:\n      scope: ${{ needs.changes.outputs.scope }}\n" + call,
-		"a matrix job named from its matrix":            "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n    name: test (${{ matrix.os }})\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: \"true\"\n",
+		"a call that skips on the gate":                 "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n" + call,
+		"a call that needs a skipped job":               "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n  caller:\n    needs: test\n" + call,
+		"a matrix job with no name":                     "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: \"true\"\n",
+		"a call that passes the answer and skips on it": "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    with:\n      scope: ${{ needs.changes.outputs.scope }}\n" + call,
+		"a matrix job named from its matrix":            "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    name: test (${{ matrix.os }})\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: \"true\"\n",
 	}
 	for name, text := range cases {
 		got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: gateHead + text})
@@ -240,7 +240,7 @@ func TestACallerThatDoesNotPassTheAnswerIsAFindingAndAFixedNameMatrixIsNot(t *te
 		t.Errorf("a caller with no with: : findings %v, want the gate never consulted and the caller running", got)
 	}
 
-	fixed := gateHead + "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n    name: fixed\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	fixed := gateHead + "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    name: fixed\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
 	if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: fixed}); len(got) != 0 {
 		t.Errorf("a matrix job with a fixed name: %v, want none", got)
 	}
@@ -261,7 +261,7 @@ func TestACallerThatPassesTheAnswerIsAccepted(t *testing.T) {
 func TestAJobThatReadsTheAnswerItselfIsAccepted(t *testing.T) {
 	cases := map[string]string{
 		"in env and run": "  defences:\n    needs: changes\n    runs-on: ubuntu-latest\n    env:\n      SCOPE: ${{ needs.changes.outputs.scope }}\n    steps:\n      - run: |\n          if [ \"$SCOPE\" = docs ]; then go tool go-qa run -t docs; else go tool go-qa run; fi\n",
-		"in a step if":   "  defences:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps:\n      - run: go tool go-qa run -t docs\n      - if: needs.changes.outputs.scope != 'docs'\n        run: go tool go-qa run\n",
+		"in a step if":   "  defences:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps:\n      - run: go tool go-qa run -t docs\n      - if: needs.changes.outputs.scope != 'docs' && !cancelled()\n        run: go tool go-qa run\n",
 	}
 	for name, job := range cases {
 		for id, check := range triggerRules() {
@@ -303,12 +303,57 @@ func TestAGateAloneWithNoDefencePagesOrWithAnotherFindingIsNotTheDefencePagesFin
 
 	const call = "    uses: example/repo/.github/workflows/reusable.yml@0123456789abcdef0123456789abcdef01234567\n"
 	files := map[string]string{
-		workflow:             gateHead + "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n" + call,
+		workflow:             gateHead + "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n" + call,
 		"docs/defences/x.md": "# x\n",
 	}
 	got = runRule(t, firstparty.CheckDocsOnlyPush(everything), files)
 	if len(got) != 1 || !strings.Contains(got[0].Message, "reports no check of its own") {
 		t.Errorf("a skipped caller beside defence pages: findings %v, want only the skipped-caller finding", got)
+	}
+}
+
+func TestASkipConditionThatDoesNotSkipDocumentationIsAFinding(t *testing.T) {
+	const run = "    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	cases := map[string]string{
+		"runs only on docs":     "  lint:\n    needs: changes\n    if: needs.changes.outputs.scope == 'docs' && !cancelled()\n" + run,
+		"a bare answer":         "  lint:\n    needs: changes\n    if: needs.changes.outputs.scope && !cancelled()\n" + run,
+		"an always true branch": "  lint:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' || true\n" + run,
+	}
+	for name, job := range cases {
+		got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: gateHead + job})
+		found := false
+		for _, f := range got {
+			found = found || strings.Contains(f.Message, "lint") && strings.Contains(f.Message, "does not skip")
+		}
+		if !found {
+			t.Errorf("%s: findings %v, want lint reported as not skipping on the gate", name, got)
+		}
+	}
+}
+
+func TestAJobThatTheFailureOfTheGateSkipsIsAFinding(t *testing.T) {
+	const run = "    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	plain := "  lint:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n" + run
+	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: gateHead + plain})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "gate fails") || got[0].Line != 16 {
+		t.Errorf("findings %v, want one at lint (line 16) saying a failed gate skips it", got)
+	}
+}
+
+func TestTheGateCommandMayBeRunThroughGoOrFromAPath(t *testing.T) {
+	for _, command := range []string{"go run ./cmd/actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", "./bin/actions-qa scope >> \"$GITHUB_OUTPUT\"", "EVENT=push actions-qa scope >> \"$GITHUB_OUTPUT\""} {
+		text := strings.Replace(greenGate, "git diff --name-only \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", command, 1)
+		if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text}); len(got) != 0 {
+			t.Errorf("%s: findings %v, want none: it runs the gate", command, got)
+		}
+	}
+}
+
+func TestAnEchoOfTheGateCommandIsNoGate(t *testing.T) {
+	text := strings.Replace(greenGate, "git diff --name-only \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", "echo actions-qa scope", 1)
+	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "runs this workflow in full") {
+		t.Errorf("findings %v, want the unfiltered push reported: an echo is no gate", got)
 	}
 }
 

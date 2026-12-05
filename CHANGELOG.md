@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- `actionsqaci.docsOnlyPush` and `actionsqaci.scopedRun` read the scope gate by what it does, not by
+  words. A job's skip condition must skip documentation (`!= 'docs'`, or `== 'changed'` or
+  `'full'`): `== 'docs'`, a bare answer and `... || true` are reported. A job that needs the gate
+  must also run when the gate fails (`!cancelled()` or `always()` in its `if:`); before, a failed
+  gate skipped it and it reported success. `echo actions-qa scope` is no gate. And the scope is
+  read only when the work uses it: an `env` nothing reads and a step `if:` that only compares with
+  `'docs'` no longer satisfy `scopedRun`. A gate job may be run as `go run ./cmd/actions-qa scope`,
+  by a path or with a leading `VAR=value`.
+
 - `actionsqaci.scopedRun` no longer reports three things that are not defects. A workflow whose
   every job calls a reusable workflow (`uses:`) is not asked for a scope gate: the called workflow
   has its own. A record that states no `fullRun.triggers` demands nothing of a workflow's `on:`
