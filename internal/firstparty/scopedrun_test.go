@@ -30,7 +30,7 @@ jobs:
       - id: gate
         env:
           EVENT: ${{ github.event_name }}
-        run: git diff --name-only "$BASE" "$GITHUB_SHA" | actions-qa scope --event "$EVENT" >> "$GITHUB_OUTPUT"
+        run: git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | actions-qa scope --event "$EVENT" >> "$GITHUB_OUTPUT"
   test:
     needs: scope
     if: needs.scope.outputs.scope != 'docs' && !cancelled()

@@ -65,7 +65,7 @@ jobs:
           # scope reads as unknown-change and runs in full.
           changed=""
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
+            changed="$(git diff --name-only --no-renames "$BASE" "$GITHUB_SHA")"
           fi
           printf '%s\n' "$changed" |
             go run ./cmd/actions-qa scope --event "$EVENT" --ref "$REF" --head-ref "$HEAD_REF" | tee -a "$GITHUB_OUTPUT"
