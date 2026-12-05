@@ -1,0 +1,221 @@
+package record
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/ghfilter"
+)
+
+// The named triggers of a full run. A QA workflow runs its comprehensive suite only when one of
+// these fires; every other change is checked in the scope of what it touches.
+const (
+	// TriggerReleaseTag is a push of a tag.
+	TriggerReleaseTag = "release-tag"
+	// TriggerReleasePR is a pull request from one of the record's release branches.
+	TriggerReleasePR = "release-pr"
+	// TriggerManual is a run started by hand (workflow_dispatch).
+	TriggerManual = "manual"
+	// TriggerJudgeChange is a change to what judges everything: workflows, QA configuration,
+	// toolchain and dependency manifests. A diff cannot bound its effect.
+	TriggerJudgeChange = "judge-change"
+	// TriggerScheduled is a scheduled run, the safety net for drift no diff shows.
+	TriggerScheduled = "scheduled"
+	// TriggerUnknownChange is a run whose changed files are not known. It is not declared: a
+	// gate that cannot tell what changed runs everything.
+	TriggerUnknownChange = "unknown-change"
+)
+
+// The scope of a change: documentation alone, the files it touches, or the full suite.
+const (
+	ScopeDocs    = "docs"
+	ScopeChanged = "changed"
+	ScopeFull    = "full"
+)
+
+// namedTriggers are the triggers a record may declare, in the order they are listed.
+var namedTriggers = []string{TriggerReleaseTag, TriggerReleasePR, TriggerManual, TriggerJudgeChange, TriggerScheduled}
+
+// defaultTriggers are the triggers when the record states none: release-pr needs the record
+// to name the release branches.
+var defaultTriggers = []string{TriggerReleaseTag, TriggerManual, TriggerJudgeChange, TriggerScheduled}
+
+// DefaultJudgePaths are the files a change to which is judge-change in every repository: the
+// workflows, the project record and the other configuration under .github, and the common
+// dependency manifests and lock files. The record's judgePaths adds the project's own.
+var DefaultJudgePaths = []string{
+	".github/" + dstar,
+	dstar + "/go.mod", dstar + "/go.sum", dstar + "/go.work", dstar + "/go.work.sum",
+	dstar + "/package.json", dstar + "/package-lock.json", dstar + "/npm-shrinkwrap.json", dstar + "/yarn.lock", dstar + "/pnpm-lock.yaml",
+	dstar + "/composer.json", dstar + "/composer.lock",
+	dstar + "/pyproject.toml", dstar + "/poetry.lock", dstar + "/uv.lock", dstar + "/requirements*.txt",
+	dstar + "/Cargo.toml", dstar + "/Cargo.lock",
+	dstar + "/Gemfile", dstar + "/Gemfile.lock",
+}
+
+// scopedRunID is the identifier of the defence the fullRun section configures.
+const scopedRunID = finding.ToolPrefix + ".scopedRun"
+
+// FullRun says when a QA workflow runs its full suite, for actionsqaci.scopedRun.
+type FullRun struct {
+	// Triggers are the named triggers the project uses.
+	Triggers []string
+	// ReleaseBranches are patterns (GitHub's filter language) of the branches a release-pr
+	// pull request comes from.
+	ReleaseBranches []string
+	// JudgePaths are patterns (GitHub's filter language) of files that judge everything, beyond
+	// DefaultJudgePaths.
+	JudgePaths []string
+	// UnscheduledReason says why the project has no scheduled full run.
+	UnscheduledReason string
+
+	stated, triggersStated, branchesStated, judgeStated bool
+}
+
+// fullRunDocument is FullRun as the decoder reads it.
+type fullRunDocument struct {
+	Triggers          *[]string `yaml:"triggers"`
+	ReleaseBranches   *[]string `yaml:"releaseBranches"`
+	JudgePaths        *[]string `yaml:"judgePaths"`
+	UnscheduledReason *string   `yaml:"unscheduledReason"`
+}
+
+func fullRunFrom(doc *fullRunDocument, written bool) FullRun {
+	f := FullRun{stated: written}
+	if doc == nil {
+		return f
+	}
+	if doc.Triggers != nil {
+		f.Triggers, f.triggersStated = *doc.Triggers, true
+	}
+	if doc.ReleaseBranches != nil {
+		f.ReleaseBranches, f.branchesStated = *doc.ReleaseBranches, true
+	}
+	if doc.JudgePaths != nil {
+		f.JudgePaths, f.judgeStated = *doc.JudgePaths, true
+	}
+	if doc.UnscheduledReason != nil {
+		f.UnscheduledReason = *doc.UnscheduledReason
+	}
+
+	return f
+}
+
+// EffectiveTriggers are the stated triggers, or the default ones.
+func (f FullRun) EffectiveTriggers() []string {
+	if f.triggersStated {
+		return f.Triggers
+	}
+
+	return defaultTriggers
+}
+
+// Declares says whether the project uses the named trigger.
+func (f FullRun) Declares(trigger string) bool {
+	return slices.Contains(f.EffectiveTriggers(), trigger)
+}
+
+// IsJudge says whether a change to the repository-relative path is judge-change.
+func (f FullRun) IsJudge(p string) bool {
+	for _, pattern := range append(slices.Clone(DefaultJudgePaths), f.JudgePaths...) {
+		if ghfilter.Match(pattern, p) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// IsReleaseBranch says whether a pull request from the branch is release-pr.
+func (f FullRun) IsReleaseBranch(branch string) bool {
+	return branch != "" && ghfilter.Included(f.ReleaseBranches, branch)
+}
+
+// fullRunFaults are what is wrong with the fullRun section. None may lose protection: judge-change
+// is always declared, and a project with no scheduled full run says why.
+func fullRunFaults(f FullRun) []string {
+	var faults []string
+	if f.triggersStated && len(f.Triggers) == 0 {
+		faults = append(faults, "fullRun: triggers is empty; leave it out for the standard triggers, or name those the project uses")
+	}
+	for i, trigger := range f.Triggers {
+		switch {
+		case !slices.Contains(namedTriggers, trigger):
+			faults = append(faults, fmt.Sprintf("fullRun: triggers entry %d %q is not one of %s", i+1, trigger, strings.Join(namedTriggers, ", ")))
+		case slices.Index(f.Triggers, trigger) != i:
+			faults = append(faults, fmt.Sprintf("fullRun: triggers names %s twice", trigger))
+		}
+	}
+	triggers := f.EffectiveTriggers()
+	if len(triggers) > 0 && !slices.Contains(triggers, TriggerJudgeChange) {
+		faults = append(faults, "fullRun: triggers leaves out judge-change; a change to a workflow, the QA configuration or a dependency manifest can break what no diff shows, so it always runs the full suite")
+	}
+
+	scheduled := slices.Contains(triggers, TriggerScheduled)
+	switch reason := reasonFault(normalise(f.UnscheduledReason), scopedRunID); {
+	case scheduled && f.UnscheduledReason != "":
+		faults = append(faults, "fullRun: unscheduledReason is given, but triggers names scheduled; remove one")
+	case !scheduled && reason != "":
+		faults = append(faults, "fullRun: triggers leaves out scheduled, the weekly full run that catches drift no diff shows, and unscheduledReason "+reason)
+	}
+
+	merges := slices.Contains(triggers, TriggerReleasePR)
+	switch {
+	case merges && len(f.ReleaseBranches) == 0:
+		faults = append(faults, "fullRun: triggers names release-pr, so releaseBranches names the branches a release pull request comes from")
+	case !merges && f.branchesStated:
+		faults = append(faults, "fullRun: releaseBranches is given, but triggers does not name release-pr; remove one")
+	}
+	faults = append(faults, patternFaults("releaseBranches", f.ReleaseBranches)...)
+
+	if f.judgeStated && len(f.JudgePaths) == 0 {
+		faults = append(faults, "fullRun: judgePaths is empty; leave it out, or name the files beyond the defaults that judge everything")
+	}
+	faults = append(faults, patternFaults("judgePaths", f.JudgePaths)...)
+
+	return faults
+}
+
+func patternFaults(key string, patterns []string) []string {
+	var faults []string
+	for i, p := range patterns {
+		if p == "" || !ghfilter.Valid(p) {
+			faults = append(faults, fmt.Sprintf("fullRun: %s entry %d %q is not a pattern GitHub's filter language can read", key, i+1, p))
+		}
+	}
+
+	return faults
+}
+
+// Change is what a scope gate knows about the run it decides for: the event and refs GitHub
+// names, and the files the change touches.
+type Change struct {
+	Event, Ref, HeadRef string
+	Files               []string
+}
+
+// ScopeOf decides the scope of a change, and for a full run the trigger that fired. Only the
+// declared triggers fire, and unknown-change, when no changed file is known.
+func (r *Record) ScopeOf(c Change) (string, string) {
+	f := r.FullRun
+	switch {
+	case c.Event == "workflow_dispatch" && f.Declares(TriggerManual):
+		return ScopeFull, TriggerManual
+	case c.Event == "schedule" && f.Declares(TriggerScheduled):
+		return ScopeFull, TriggerScheduled
+	case c.Event == "push" && strings.HasPrefix(c.Ref, "refs/tags/") && f.Declares(TriggerReleaseTag):
+		return ScopeFull, TriggerReleaseTag
+	case c.Event == "pull_request" && f.Declares(TriggerReleasePR) && f.IsReleaseBranch(c.HeadRef):
+		return ScopeFull, TriggerReleasePR
+	case len(c.Files) == 0:
+		return ScopeFull, TriggerUnknownChange
+	case slices.ContainsFunc(c.Files, f.IsJudge):
+		return ScopeFull, TriggerJudgeChange
+	case !slices.ContainsFunc(c.Files, func(p string) bool { return !r.DocsOnly.IsDocumentation(p) }):
+		return ScopeDocs, ""
+	}
+
+	return ScopeChanged, ""
+}

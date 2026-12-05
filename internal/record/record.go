@@ -65,6 +65,7 @@ type document struct {
 
 	DocsOnly       *docsOnlyDocument       `yaml:"docsOnly"`
 	ScheduleBudget *scheduleBudgetDocument `yaml:"scheduleBudget"`
+	FullRun        *fullRunDocument        `yaml:"fullRun"`
 }
 
 // maxSize bounds a record: a file a person wrote is nowhere near it.
@@ -86,6 +87,8 @@ type Record struct {
 	DocsOnly DocsOnly `yaml:"-"`
 	// ScheduleBudget bounds a scheduled workflow's runs a day, for actionsqaci.scheduleBudget.
 	ScheduleBudget ScheduleBudget `yaml:"-"`
+	// FullRun says when a QA workflow runs its full suite, for actionsqaci.scopedRun.
+	FullRun FullRun `yaml:"-"`
 }
 
 // Template is a source file and the copies of it the project keeps, each of which has to be
@@ -213,6 +216,7 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 	}
 	budget, faults := scheduleBudgetFrom(doc.ScheduleBudget, layout.scheduleBudgetWritten)
 	rec.ScheduleBudget = budget
+	rec.FullRun = fullRunFrom(doc.FullRun, layout.fullRunWritten)
 	docsOnly, nullEntries := docsOnlyFrom(doc.DocsOnly, layout.docsOnlyInputLines, layout.docsOnlyExemptLines)
 	rec.DocsOnly = docsOnly
 	faults = append(faults, nullEntries...)
@@ -303,6 +307,8 @@ type layout struct {
 	versionTag     string
 	// scheduleBudgetWritten says the scheduleBudget key is there, even with nothing under it.
 	scheduleBudgetWritten bool
+	// fullRunWritten says the fullRun key is there, even with nothing under it.
+	fullRunWritten bool
 }
 
 // writtenCopies is the number of entries in a template's copies list as written, or -1.
@@ -341,6 +347,8 @@ func readLayout(data []byte) (layout, error) {
 			}
 		case "scheduleBudget":
 			found.scheduleBudgetWritten = true
+		case "fullRun":
+			found.fullRunWritten = true
 		case "analyse":
 			found.unanalysedLines = writtenEntries(top[i+1], "unanalysed")
 			found.includeLines = writtenEntries(top[i+1], "include")
@@ -435,6 +443,7 @@ func (r *Record) faults(known func(id string) bool) []string {
 	faults = append(faults, templateFaults(r.Templates)...)
 	faults = append(faults, requiredCheckFaults(r.RequiredChecks)...)
 	faults = append(faults, triggerFaults(r.DocsOnly, r.ScheduleBudget)...)
+	faults = append(faults, fullRunFaults(r.FullRun)...)
 
 	for i, e := range r.Exceptions {
 		if e.null {
