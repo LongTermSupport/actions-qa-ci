@@ -51,6 +51,7 @@ go run ./cmd/actions-qa rules            # every active rule, without running it
 go run ./cmd/actions-qa rule-doc <id>    # the page for a rule identifier, offline
 go run ./cmd/actions-qa check            # every lane over the project's files (-t lane[,lane], --format, path…)
 go run ./cmd/actions-qa rule <id> <path> # one rule on one file, only its findings (--format text|agent|json|github)
+git diff --name-only main | go run ./cmd/actions-qa docs-only  # docs-only=true when every changed file is documentation
 go run ./cmd/actions-qa help
 ```
 
@@ -224,7 +225,9 @@ guarded as an action when it is named `action.yml` or `action.yaml`. A pattern t
 such file is an `actionsqaci.lintCoverage` finding.
 
 Four checks on every workflow hold what starts it, and how often, to a pragmatic CI:
-`actionsqaci.docsOnlyPush` (a push of documentation alone starts no run),
+`actionsqaci.docsOnlyPush` (a push of documentation alone runs nothing: a path filter starts no
+run, or, where the jobs are required checks, a first job running `actions-qa docs-only` lets
+every other job skip),
 `actionsqaci.pushConcurrency` (runs on `main` collapse), `actionsqaci.workflowRunFanout` (a job
 started by `workflow_run` runs only on the conclusions it names) and `actionsqaci.scheduleBudget`
 (a schedule starts at most hourly runs). The record's `docsOnly` section adds files a docs-only

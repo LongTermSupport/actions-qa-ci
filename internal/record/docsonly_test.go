@@ -121,3 +121,35 @@ func TestAnEntryWithNoReasonIsReadSoItsFaultCanBeReported(t *testing.T) {
 		t.Errorf("faults %+v and %+v, want one each", rec.DocsOnly.Inputs[0].Faults(), rec.DocsOnly.Exempt[0].Faults())
 	}
 }
+
+func TestIsDocumentationAgreesWithTheProbeAndKeepsInstructionMarkdownOut(t *testing.T) {
+	data := "version: 1\ndocsOnly:\n  paths: [CLAUDE/Plan/00001-example/notes.txt]\n  inputs:\n    - path: README.md\n      reason: " + inputReason + "\n"
+	rec, err := record.Parse([]byte(data), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := rec.DocsOnly
+
+	for _, p := range d.EffectivePaths() {
+		if !d.IsDocumentation(p) {
+			t.Errorf("%s is a file the check probes as documentation, so the gate must take it as documentation too", p)
+		}
+	}
+	for p, want := range map[string]bool{
+		"notes/release.md":                    true,
+		"docs/api/index.html":                 true,
+		"CLAUDE/Plan/00001-example/notes.txt": true,
+		"README.md":                           false, // an input
+		"CLAUDE.md":                           false,
+		"sub/AGENTS.md":                       false,
+		".claude/rules/go.md":                 false,
+		".github/pull_request_template.md":    false,
+		"main.go":                             false,
+		"docs.go":                             false,
+		"":                                    false,
+	} {
+		if got := d.IsDocumentation(p); got != want {
+			t.Errorf("IsDocumentation(%q) = %v, want %v", p, got, want)
+		}
+	}
+}

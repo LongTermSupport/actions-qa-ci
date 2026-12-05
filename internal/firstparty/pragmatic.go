@@ -42,7 +42,7 @@ var docsFilterExample = fmt.Sprintf("paths: ['%[1]s', '!%[1]s.md', '!docs/%[1]s'
 func TriggerRules(known func(id string) bool) []registry.Rule {
 	return []registry.Rule{{
 		ID:      DocsOnlyPush,
-		Summary: "A push that changes only documentation starts no run: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out",
+		Summary: "A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa docs-only that every other job skips on",
 		Check:   CheckDocsOnlyPush(known),
 	}, {
 		ID:      PushConcurrency,
@@ -239,17 +239,179 @@ func docsOnlyFindings(rec *record.Record, file string) ([]finding.Finding, error
 		if filtered || ignoring {
 			why = "its " + event + " filter lets it through. Make the filter leave documentation out"
 		}
-		message := fmt.Sprintf("a %s that changes only documentation (%s) runs this workflow in full: %s, for example %s. In %s, docsOnly.paths adds what a docs-only change touches, docsOnly.inputs names a documentation file the build or the tests read, and docsOnly.exempt names a workflow that must run for documentation, each input and exemption with its reason",
-			event, strings.Join(runs, ", "), why, docsFilterExample, record.Path)
+		message := fmt.Sprintf("a %s that changes only documentation (%s) runs this workflow in full: %s, for example %s. A workflow that must start for every push, because its jobs are required checks, instead has a first job that runs actions-qa docs-only and every other job skip on its answer, as `actions-qa rule-doc %s` shows. In %s, docsOnly.paths adds what a docs-only change touches, docsOnly.inputs names a documentation file the build or the tests read, and docsOnly.exempt names a workflow that must run for documentation, each input and exemption with its reason",
+			event, strings.Join(runs, ", "), why, docsFilterExample, DocsOnlyPush, record.Path)
 		f, err := newFinding(DocsOnlyPush, file, t.line, 1, message)
 		if err != nil {
 			return nil, err
 		}
 		found = append(found, f)
 	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	if gated, faults, err := docsGateFindings(top, file); gated || err != nil {
+		return faults, err
+	}
 	finding.Sort(found)
 
 	return found, nil
+}
+
+// docsGateRun matches a run: script that asks `actions-qa docs-only` for its answer.
+var docsGateRun = regexp.MustCompile(`(^|[\s/|;&(])actions-qa\s+docs-only(\s|$)`)
+
+// docsGate is a job whose step runs actions-qa docs-only: its key, and the expression another
+// job's if: reads its answer with (needs.<job>.outputs.<output>), empty when no output of the job
+// carries the step's answer.
+type docsGate struct {
+	key     *yaml.Node
+	consult string
+}
+
+// compact is an expression with its whitespace removed, so it is compared as text.
+func compact(text string) string { return strings.Join(strings.Fields(text), "") }
+
+// docsGates finds the gate jobs of a workflow.
+func docsGates(jobs *yaml.Node) map[string]docsGate {
+	gates := map[string]docsGate{}
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		id, body := jobs.Content[i], resolve(jobs.Content[i+1])
+		_, steps := entry(body, "steps")
+		if steps == nil || steps.Kind != yaml.SequenceNode {
+			continue
+		}
+		for _, step := range steps.Content {
+			_, run := entry(step, "run")
+			if run == nil || run.Kind != yaml.ScalarNode || !docsGateRun.MatchString(run.Value) {
+				continue
+			}
+			gate := docsGate{key: id, consult: gateOutput(body, step, id.Value)}
+			if _, seen := gates[id.Value]; !seen || gate.consult != "" {
+				gates[id.Value] = gate
+			}
+		}
+	}
+
+	return gates
+}
+
+// gateOutput is the expression that reads the answer of a docs-only step from the job's outputs,
+// or empty when the step has no id or no output of the job carries its answer.
+func gateOutput(job, step *yaml.Node, jobID string) string {
+	_, stepID := entry(step, "id")
+	_, outputs := entry(job, "outputs")
+	if stepID == nil || stepID.Kind != yaml.ScalarNode || stepID.Value == "" || outputs == nil || outputs.Kind != yaml.MappingNode {
+		return ""
+	}
+	answer := "steps." + stepID.Value + ".outputs.docs-only"
+	for j := 0; j+1 < len(outputs.Content); j += 2 {
+		if value := resolve(outputs.Content[j+1]); value.Kind == yaml.ScalarNode && strings.Contains(compact(value.Value), answer) {
+			return "needs." + jobID + ".outputs." + outputs.Content[j].Value
+		}
+	}
+
+	return ""
+}
+
+// skipsOnGate is the set of jobs a docs-only change skips: each that needs a gate and whose if:
+// reads its answer, and each that needs a job that skips and does not override the skip with
+// always() or cancelled(). The second result is the set of gates whose answer some job reads.
+func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, map[string]bool) {
+	skips, consulted := map[string]bool{}, map[string]bool{}
+	for changed := true; changed; {
+		changed = false
+		for i := 0; i+1 < len(jobs.Content); i += 2 {
+			id, body := jobs.Content[i].Value, resolve(jobs.Content[i+1])
+			if _, isGate := gates[id]; isGate || skips[id] {
+				continue
+			}
+			condition := ""
+			if _, ifNode := entry(body, "if"); ifNode != nil && ifNode.Kind == yaml.ScalarNode {
+				condition = ifNode.Value
+			}
+			needs, needing := list(body, "needs")
+			for _, need := range needs {
+				gate, isGate := gates[need]
+				reads := needing && isGate && strings.Contains(compact(condition), gate.consult)
+				if reads {
+					consulted[need] = true
+				}
+				if reads || (skips[need] && !statusOverride.MatchString(condition)) {
+					skips[id], changed = true, true
+
+					break
+				}
+			}
+		}
+	}
+
+	return skips, consulted
+}
+
+// docsGateFindings judges a workflow a docs-only change starts by its gate; the first result says
+// whether it has one. A gate is a job that runs actions-qa docs-only and carries the answer in a
+// job output, and every other job skips on it (skipsOnGate). A skipped job reports success, so
+// the run meets a required check without running anything.
+func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, error) {
+	_, jobs := entry(top, "jobs")
+	if jobs == nil || jobs.Kind != yaml.MappingNode {
+		return false, nil, nil
+	}
+	gates := docsGates(jobs)
+	if len(gates) == 0 {
+		return false, nil, nil
+	}
+
+	var found []finding.Finding
+	report := func(at *yaml.Node, message string) error {
+		f, err := newFinding(DocsOnlyPush, file, at.Line, at.Column, message)
+		if err == nil {
+			found = append(found, f)
+		}
+
+		return err
+	}
+
+	// A gate whose answer no job can read is fixed first: until it is, no job can skip on it.
+	for id, gate := range gates {
+		if gate.consult != "" {
+			continue
+		}
+		if err := report(gate.key, fmt.Sprintf("job %s runs actions-qa docs-only, but no output of the job carries its answer, so no other job can skip on it; give the step an id and add to the job outputs: {docs-only: ${{ steps.<id>.outputs.docs-only }}}", id)); err != nil {
+			return true, nil, err
+		}
+	}
+	if len(found) > 0 {
+		finding.Sort(found)
+
+		return true, found, nil
+	}
+
+	skips, consulted := skipsOnGate(jobs, gates)
+	first := ""
+	for id, gate := range gates {
+		if first == "" || id < first {
+			first = id
+		}
+		if !consulted[id] {
+			if err := report(gate.key, fmt.Sprintf("job %s runs actions-qa docs-only, but its answer %s is never consulted: no job needs %s with an if: that reads it, so a docs-only change still runs every job", id, gate.consult, id)); err != nil {
+				return true, nil, err
+			}
+		}
+	}
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		key := jobs.Content[i]
+		if _, isGate := gates[key.Value]; isGate || skips[key.Value] {
+			continue
+		}
+		if err := report(key, fmt.Sprintf("job %s runs for a docs-only change: it does not skip on the gate. Give it needs: %s and if: %s != 'true', or make it need a job that does and leave the skip alone (no always() or cancelled())", key.Value, first, gates[first].consult)); err != nil {
+			return true, nil, err
+		}
+	}
+	finding.Sort(found)
+
+	return true, found, nil
 }
 
 // checkDocsOnlyRecord is the check on the record's docsOnly inputs and exempt entries: a finding

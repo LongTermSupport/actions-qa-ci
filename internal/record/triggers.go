@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/ghfilter"
 	"github.com/LongTermSupport/actions-qa-ci/internal/glob"
 )
 
@@ -125,6 +126,27 @@ func (d DocsOnly) IsInput(p string) bool {
 	}
 
 	return false
+}
+
+// DocumentationFilter is the docs set as a `paths` list in GitHub's filter language: Markdown at
+// the root and deeper and anything under docs/, less the Markdown agents and tools read as
+// instructions, which is code in all but extension. Every one of DefaultDocsOnlyPaths matches it.
+// The double star is kept out of the literals, so that no pattern next to a slash reads to a
+// comment scanner as a comment marker.
+var DocumentationFilter = []string{dstar + ".md", "docs/" + dstar, "!" + dstar + "/CLAUDE.md", "!" + dstar + "/AGENTS.md", "!.claude/" + dstar, "!.github/" + dstar}
+
+// dstar is the double star of a filter pattern.
+const dstar = "**"
+
+// IsDocumentation says whether a change to the repository-relative path alone is a docs-only
+// change: the path is in DocumentationFilter or the record's paths, and no input names it. It is
+// the answer `actions-qa docs-only` gives, so a gate agrees with what the check probes.
+func (d DocsOnly) IsDocumentation(p string) bool {
+	if p == "" || d.IsInput(p) {
+		return false
+	}
+
+	return slices.Contains(d.Paths, p) || ghfilter.Included(DocumentationFilter, p)
 }
 
 // Exempts says whether the workflow at the repository-relative path is exempt.

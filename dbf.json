@@ -51,6 +51,10 @@
       "description": "actionsqaci.docsOnlyPush stops treating a docsOnly.inputs file as documentation, so a workflow's filter may take it back in, but nothing checks that any workflow does: an input that no push-triggered workflow re-includes is a build input whose change starts no run."
     },
     {
+      "id": "docs-only-gate-condition-not-evaluated",
+      "description": "actionsqaci.docsOnlyPush accepts a job that skips on an actions-qa docs-only gate when it needs the gate and its if: names the gate's output (needs.<gate>.outputs.<output>), read as text with whitespace removed. The expression is not evaluated, so an if: that names the output and still runs for a docs-only change (comparing with 'false', or through another branch of an ||) is taken as skipping, and one that reads the output with the index syntax (needs['gate']) is reported."
+    },
+    {
       "id": "workflow-run-condition-not-evaluated",
       "description": "actionsqaci.workflowRunFanout reads a job's if: as text: a comparison of github.event.workflow_run.conclusion with == or contains() is an allowlist and one with != or !contains() a denylist. The expression is not evaluated, so a condition that names the conclusion with == and is still true for a cancelled run through another branch of an || is taken as gated."
     },
