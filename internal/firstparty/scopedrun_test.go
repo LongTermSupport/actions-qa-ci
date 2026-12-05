@@ -162,7 +162,7 @@ func TestAnEventConditionThatIsNoFullRunTriggerIsNotAFinding(t *testing.T) {
 		t.Errorf("draft and fork guards: %v, want none", got)
 	}
 
-	for _, condition := range []string{"github.event.schedule == '17 3 * * 1'", "github.event.inputs.full == 'true'", "github.event.pull_request.head.ref == 'release'"} {
+	for _, condition := range []string{"github.event.schedule == '17 3 * * 1'", "github.event.inputs.full == 'true'", "github.event.pull_request.head.ref == 'release'", "github.event.release.prerelease == false", "github.event.workflow_run.conclusion == 'success'", "github.event.before != ''", "github.event.pull_request.draft == false && github.event.action == 'labeled'"} {
 		text := strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs'\n", "    if: needs.scope.outputs.scope != 'docs' && "+condition+"\n", 1)
 		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text}); len(got) != 1 {
 			t.Errorf("%s: %v, want one finding: it names a full-run trigger", condition, got)

@@ -17,10 +17,17 @@ const ScopedRun = finding.ToolPrefix + ".scopedRun"
 
 // eventCondition matches an expression that reads what started the run. In a QA workflow such a
 // condition decides, by hand, when more runs: a full-run trigger outside the named set.
-// A guard on who opened the pull request or its draft state (github.event.pull_request.draft,
-// .head.repo.fork) names no full-run trigger and is not matched: the manual inputs, the schedule
-// and the branch names are.
-var eventCondition = regexp.MustCompile(`github\.(event_name|ref|ref_name|ref_type|head_ref|base_ref)\b|github\.event\.(schedule|inputs\b|ref\b|ref_type|pull_request\.(head|base)\.(ref|sha)\b)`)
+var eventCondition = regexp.MustCompile(`github\.(event_name|ref|ref_name|ref_type|head_ref|base_ref|event\.)`)
+
+// eventGuard matches the expressions that read the event but name no full-run trigger: the draft
+// state of a pull request and where its branch lives. They are removed before eventCondition is
+// matched, so every other read of github.event stays a finding.
+var eventGuard = regexp.MustCompile(`github\.event\.pull_request\.(draft|head\.repo\.(fork|full_name))\b`)
+
+// decidesByEvent says whether a condition reads what started the run beyond the allowed guards.
+func decidesByEvent(condition string) bool {
+	return eventCondition.MatchString(eventGuard.ReplaceAllString(condition, ""))
+}
 
 // triggerEvents names, for each trigger, the event of on: it needs to fire at all.
 var triggerEvents = map[string]string{
@@ -163,7 +170,7 @@ func mentions(node *yaml.Node, text string) bool {
 func conditionFindings(jobs *yaml.Node, gates map[string]docsGate, report func(int, int, string) error) error {
 	check := func(owner *yaml.Node, what string) error {
 		key, condition := entry(owner, "if")
-		if key == nil || condition == nil || condition.Kind != yaml.ScalarNode || !eventCondition.MatchString(condition.Value) {
+		if key == nil || condition == nil || condition.Kind != yaml.ScalarNode || !decidesByEvent(condition.Value) {
 			return nil
 		}
 

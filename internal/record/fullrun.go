@@ -68,7 +68,7 @@ type FullRun struct {
 	// JudgePaths are patterns (GitHub's filter language) of files that judge everything, beyond
 	// DefaultJudgePaths.
 	JudgePaths []string
-	// UnscheduledReason says why the project has no scheduled full run.
+	// UnscheduledReason says why the project has no scheduled full run; optional, and judged when given.
 	UnscheduledReason string
 
 	stated, triggersStated, branchesStated, judgeStated bool

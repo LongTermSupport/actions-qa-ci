@@ -42,9 +42,10 @@ holds it to the standard:
   would then run the full suite.
 - **No condition outside the named set.** An `if:` of a QA job (one whose `needs` names the
   gate) or of one of its steps that reads what started the run (`github.event_name`,
-  `github.ref`, `github.ref_name`, `github.ref_type`, `github.head_ref`, `github.base_ref`,
-  `github.event.schedule`, `github.event.inputs`, `github.event.ref`, `github.event.pull_request.head.ref`;
-  a guard on the draft state or the fork, such as `github.event.pull_request.draft`, names no full-run trigger and is allowed) decides by itself when more runs, and is reported. A job that does not need
+  `github.ref`, `github.ref_name`, `github.ref_type`, `github.head_ref`, `github.base_ref`, or any
+  `github.event.*` field) decides by itself when more runs, and is reported. Two guards name no
+  full-run trigger and are allowed: the draft state (`github.event.pull_request.draft`) and where
+  the branch lives (`github.event.pull_request.head.repo.fork`, `.full_name`). A job that does not need
   the gate, such as a publish job that needs the QA jobs and runs on a tag, is not judged
   (`dbf.json`, `scoped-run-publish-jobs-not-judged`).
 - **Every stated trigger can fire.** When the record's `fullRun.triggers` names its triggers,
@@ -175,4 +176,7 @@ and is exempt from `actionsqaci.docsOnlyPush` under `docsOnly.exempt`.
 First-party. The check reads `if:` conditions and job outputs as text, not by evaluating them
 (`dbf.json`, `scoped-run-expressions-not-evaluated`), and cannot see whether a scoped run
 actually does less than a full one. It judges the conditions of QA jobs only, the jobs that need
-the gate (`scoped-run-publish-jobs-not-judged`).
+the gate (`scoped-run-publish-jobs-not-judged`). It judges one workflow at a time, so it cannot
+see that the project's default triggers (a tag, a manual run, a schedule) are fired by no
+workflow at all; a project that wants that held states its `fullRun.triggers`, which each gated
+workflow must then be able to fire.
