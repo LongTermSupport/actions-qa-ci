@@ -43,6 +43,7 @@ func TestTheDefaultJudgePathsCoverTheQAAndLintConfigurationAndPinnedTools(t *tes
 		"internal/qa_helper/x.go":      false,
 		"internal/cli/golangci.go":     false,
 		"docs/qa.md":                   false,
+		"docs/qa/guide.md":             true,
 	} {
 		if got := rec.FullRun.IsJudge(p); got != want {
 			t.Errorf("IsJudge(%q) = %v, want %v", p, got, want)

@@ -49,7 +49,7 @@ var defaultTriggers = []string{TriggerReleaseTag, TriggerManual, TriggerJudgeCha
 // tree. The record's judgePaths adds the project's own.
 var DefaultJudgePaths = []string{
 	".github/" + dstar,
-	"qa/" + dstar, dstar + "/qa/" + dstar,
+	dstar + "/qa/" + dstar,
 	dstar + "/.golangci.*", dstar + "/tools.lock",
 	dstar + "/go.mod", dstar + "/go.sum", dstar + "/go.work", dstar + "/go.work.sum",
 	dstar + "/package.json", dstar + "/package-lock.json", dstar + "/npm-shrinkwrap.json", dstar + "/yarn.lock", dstar + "/pnpm-lock.yaml",
