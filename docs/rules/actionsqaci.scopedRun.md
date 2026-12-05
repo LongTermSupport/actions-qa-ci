@@ -19,7 +19,7 @@ The named full-run triggers are the only reasons for a full run:
 | `release-tag`    | a push of a tag                                                                                           |
 | `release-pr`     | a pull request whose head branch is a release branch (`fullRun.releaseBranches`); a push to the default branch is never full by itself |
 | `manual`         | a run started by hand (`workflow_dispatch`)                                                               |
-| `judge-change`   | a change to what judges everything: `.github/**` (workflows, this record, linter configuration), the common dependency manifests and lock files (`go.mod`, `go.sum`, `package.json`, `composer.lock`, `Cargo.lock`, `pyproject.toml`, ...), and the files `fullRun.judgePaths` adds (QA configuration, pinned tool versions). A diff cannot bound the effect of these |
+| `judge-change`   | a change to what judges everything: `.github/**` (workflows and this record), the QA and lint configuration (`qa/**`, `.golangci.*`), the pinned tool versions (`tools.lock`), the common dependency manifests and lock files (`go.mod`, `go.sum`, `package.json`, `composer.lock`, `Cargo.lock`, `pyproject.toml`, ...), and the files `fullRun.judgePaths` adds (QA configuration, pinned tool versions). A diff cannot bound the effect of these |
 | `scheduled`      | a scheduled run: the weekly safety net for drift no diff shows                                            |
 
 `unknown-change` is not declared. It fires whenever the gate is not told which files changed (a

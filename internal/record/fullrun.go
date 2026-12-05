@@ -43,10 +43,14 @@ var namedTriggers = []string{TriggerReleaseTag, TriggerReleasePR, TriggerManual,
 var defaultTriggers = []string{TriggerReleaseTag, TriggerManual, TriggerJudgeChange, TriggerScheduled}
 
 // DefaultJudgePaths are the files a change to which is judge-change in every repository: the
-// workflows, the project record and the other configuration under .github, and the common
-// dependency manifests and lock files. The record's judgePaths adds the project's own.
+// workflows, the project record and the other configuration under .github, the QA and lint
+// configuration (a qa directory, golangci-lint's configuration), the pinned tool versions
+// (tools.lock) and the common dependency manifests and lock files, each wherever it sits in the
+// tree. The record's judgePaths adds the project's own.
 var DefaultJudgePaths = []string{
 	".github/" + dstar,
+	"qa/" + dstar, dstar + "/qa/" + dstar,
+	dstar + "/.golangci.*", dstar + "/tools.lock",
 	dstar + "/go.mod", dstar + "/go.sum", dstar + "/go.work", dstar + "/go.work.sum",
 	dstar + "/package.json", dstar + "/package-lock.json", dstar + "/npm-shrinkwrap.json", dstar + "/yarn.lock", dstar + "/pnpm-lock.yaml",
 	dstar + "/composer.json", dstar + "/composer.lock",

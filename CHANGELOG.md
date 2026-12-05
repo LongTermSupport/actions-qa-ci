@@ -4,6 +4,14 @@
 
 ### Fixed
 
+- The default `judge-change` paths now cover what judges everything: `qa/**`, `.golangci.*` and
+  `tools.lock`, at the root and nested (`**/qa/**`, `**/.golangci.*`, `**/tools.lock`), beside
+  `.github/**`, `go.mod`, `go.sum`, `go.work` and the other manifests. Before, a project had to list
+  its lint configuration and pinned tools in `fullRun.judgePaths`, and one that did not ran a
+  scoped (changed-only) lint after editing the lint configuration. The scope page no longer says
+  `.github/**` covers linter configuration. A repository that keeps such a file outside these
+  paths still adds it to `judgePaths`.
+
 - `actionsqaci.scopedRun` no longer reports three things that are not defects. A workflow whose
   every job calls a reusable workflow (`uses:`) is not asked for a scope gate: the called workflow
   has its own. A record that states no `fullRun.triggers` demands nothing of a workflow's `on:`
