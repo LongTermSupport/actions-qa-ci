@@ -295,6 +295,23 @@ func TestAGateAloneInARepositoryWithDefencePagesIsAFinding(t *testing.T) {
 	}
 }
 
+func TestAGateAloneWithNoDefencePagesOrWithAnotherFindingIsNotTheDefencePagesFinding(t *testing.T) {
+	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: greenGate, "docs/guide.md": "# g\n"})
+	if len(got) != 0 {
+		t.Errorf("a gate alone with no docs/defences page: findings %v, want none", got)
+	}
+
+	const call = "    uses: example/repo/.github/workflows/reusable.yml@0123456789abcdef0123456789abcdef01234567\n"
+	files := map[string]string{
+		workflow:             gateHead + "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs'\n" + call,
+		"docs/defences/x.md": "# x\n",
+	}
+	got = runRule(t, firstparty.CheckDocsOnlyPush(everything), files)
+	if len(got) != 1 || !strings.Contains(got[0].Message, "reports no check of its own") {
+		t.Errorf("a skipped caller beside defence pages: findings %v, want only the skipped-caller finding", got)
+	}
+}
+
 func TestAGateWhoseAnswerIsNeverConsultedIsAFinding(t *testing.T) {
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: gateHead})
 	if len(got) != 1 || got[0].Line != 9 || !strings.Contains(got[0].Message, "never consulted") {

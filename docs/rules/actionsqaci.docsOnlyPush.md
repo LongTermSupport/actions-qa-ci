@@ -108,7 +108,9 @@ a step's `if:`) decides for itself what a docs-only change runs, and need not sk
 whose every other job skips, in a repository that tracks defence pages (`docs/defences/*.md`), is
 reported: those pages, and the generated agent summary, are read by defences (`gqaci.docs.orphan`,
 `gqaci.docs.dangling`, `gqaci.summary.stale`) that `docs/**` hides from a Go-only run, so a broken
-page merges green. Run the repository-wide stages on a docs-only change
+page merges green. The check judges one workflow at a time, and recognises the default
+documentation directory `docs/defences`; a repository that runs the defences from another workflow
+or keeps its pages elsewhere takes an exception for this workflow in the project record. Run the repository-wide stages on a docs-only change
 (`go tool go-qa run -t record -t suppression -t summary -t docs -t ci`) and skip the rest.
 
 A file is documentation to `actions-qa scope` when the `paths` filter

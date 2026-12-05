@@ -374,6 +374,9 @@ func readsAnswer(node *yaml.Node, consult string) bool {
 		}
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
+			if key := node.Content[i].Value; key == "name" || key == "id" {
+				continue
+			}
 			if readsAnswer(node.Content[i+1], consult) {
 				return true
 			}
@@ -454,11 +457,6 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 			}
 		}
 	}
-	if len(handled) == 0 && len(found) == 0 && trackedDefencePages() {
-		if err := report(gates[first].key, fmt.Sprintf("a docs-only change runs the gate %s alone, but the repository tracks defence pages (docs/defences/*.md) and a generated agent summary that the repository-wide defences judge, and docs/** hides them from a Go-only run: orphaned or dangling pages merge green. Give a job needs: %s and read %s in it, so it runs `go tool go-qa run -t record -t suppression -t summary -t docs -t ci` when the scope is docs", first, first, gates[first].consult)); err != nil {
-			return true, nil, err
-		}
-	}
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
 		key := jobs.Content[i]
 		body := resolve(jobs.Content[i+1])
@@ -480,27 +478,42 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 			return true, nil, err
 		}
 	}
+	if len(handled) == 0 && len(found) == 0 {
+		pages, err := trackedDefencePages()
+		if err != nil {
+			return true, nil, err
+		}
+		if !pages {
+			finding.Sort(found)
+
+			return true, found, nil
+		}
+
+		if err := report(gates[first].key, fmt.Sprintf("a docs-only change runs the gate %s alone, but the repository tracks defence pages (docs/defences/*.md) and a generated agent summary that the repository-wide defences judge, and docs/** hides them from a Go-only run: orphaned or dangling pages merge green. Give a job needs: %s and read %s in it, so it runs `go tool go-qa run -t record -t suppression -t summary -t docs -t ci` when the scope is docs", first, first, gates[first].consult)); err != nil {
+			return true, nil, err
+		}
+	}
 	finding.Sort(found)
 
 	return true, found, nil
 }
 
 // trackedDefencePages reports whether the repository tracks a defence page (docs/defences/*.md,
-// the go-qa project documentation directory). A repository whose index cannot be read has none
-// that this check can see.
-func trackedDefencePages() bool {
+// the default documentation directory of go-qa projects). A directory that is not a repository
+// tracks none; an index that cannot be read is an error, not a clean answer.
+func trackedDefencePages() (bool, error) {
 	root, err := workingRoot()
 	if err != nil {
-		return false
+		return false, err
 	}
 	index, err := gitindex.Read(root)
 	if err != nil {
-		return false
+		return false, err
 	}
 
 	return slices.ContainsFunc(index, func(e gitindex.Entry) bool {
 		return e.IsRegular() && glob.Match("docs/defences/*.md", e.Path)
-	})
+	}), nil
 }
 
 // checkDocsOnlyRecord is the check on the record's docsOnly inputs and exempt entries: a finding
