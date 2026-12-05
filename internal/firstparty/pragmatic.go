@@ -337,7 +337,7 @@ func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, m
 			needs, needing := list(body, "needs")
 			for _, need := range needs {
 				gate, isGate := gates[need]
-				if _, caller := entry(body, "uses"); isGate && needing && caller != nil && !strings.Contains(compact(condition), gate.consult) && passesAnswer(body, gate.consult) {
+				if isGate && needing && !strings.Contains(compact(condition), gate.consult) && readsAnswer(body, gate.consult) {
 					consulted[need], handled[id] = true, true
 
 					continue
@@ -358,16 +358,28 @@ func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, m
 	return skips, consulted, handled
 }
 
-// passesAnswer reports whether a job's with: inputs carry the gate's answer, so the workflow it
-// calls decides for itself what a docs-only change skips.
-func passesAnswer(job *yaml.Node, consult string) bool {
-	_, with := entry(job, "with")
-	if with == nil || with.Kind != yaml.MappingNode {
-		return false
-	}
-	for i := 1; i < len(with.Content); i += 2 {
-		if value := resolve(with.Content[i]); value.Kind == yaml.ScalarNode && strings.Contains(compact(value.Value), consult) {
-			return true
+// readsAnswer reports whether a job reads the gate's answer anywhere but its own if: and needs:
+// (an input of a called workflow, env, a script, a step condition). Such a job decides for itself
+// what a docs-only change runs, as the repository-wide defences do, so it need not skip.
+func readsAnswer(node *yaml.Node, consult string) bool {
+	node = resolve(node)
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return strings.Contains(compact(node.Value), consult)
+	case yaml.SequenceNode:
+		for _, item := range node.Content {
+			if readsAnswer(item, consult) {
+				return true
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if key := node.Content[i].Value; key == "name" || key == "id" {
+				continue
+			}
+			if readsAnswer(node.Content[i+1], consult) {
+				return true
+			}
 		}
 	}
 
@@ -466,9 +478,42 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 			return true, nil, err
 		}
 	}
+	if len(handled) == 0 && len(found) == 0 {
+		pages, err := trackedDefencePages()
+		if err != nil {
+			return true, nil, err
+		}
+		if !pages {
+			finding.Sort(found)
+
+			return true, found, nil
+		}
+
+		if err := report(gates[first].key, fmt.Sprintf("a docs-only change runs the gate %s alone, but the repository tracks defence pages (docs/defences/*.md) and a generated agent summary that the repository-wide defences judge, and docs/** hides them from a Go-only run: orphaned or dangling pages merge green. Give a job needs: %s and read %s in it, so it runs `go tool go-qa run -t record -t suppression -t summary -t docs -t ci` when the scope is docs", first, first, gates[first].consult)); err != nil {
+			return true, nil, err
+		}
+	}
 	finding.Sort(found)
 
 	return true, found, nil
+}
+
+// trackedDefencePages reports whether the repository tracks a defence page (docs/defences/*.md,
+// the default documentation directory of go-qa projects). A directory that is not a repository
+// tracks none; an index that cannot be read is an error, not a clean answer.
+func trackedDefencePages() (bool, error) {
+	root, err := workingRoot()
+	if err != nil {
+		return false, err
+	}
+	index, err := gitindex.Read(root)
+	if err != nil {
+		return false, err
+	}
+
+	return slices.ContainsFunc(index, func(e gitindex.Entry) bool {
+		return e.IsRegular() && glob.Match("docs/defences/*.md", e.Path)
+	}), nil
 }
 
 // checkDocsOnlyRecord is the check on the record's docsOnly inputs and exempt entries: a finding

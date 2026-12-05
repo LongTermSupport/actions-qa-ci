@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LongTermSupport/actions-qa-ci/internal/gitindex/gitindextest"
+
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
@@ -167,10 +169,13 @@ func triggerRules() map[string]func(string) ([]finding.Finding, error) {
 func runRule(t *testing.T, check func(string) ([]finding.Finding, error), files map[string]string) []finding.Finding {
 	t.Helper()
 	expanded := map[string]string{}
+	var tracked []string
 	for name, text := range files {
 		expanded[name] = globs(text)
+		tracked = append(tracked, name)
 	}
 	inTree(t, expanded)
+	gitindextest.Write(t, ".", gitindextest.Files(tracked...)...)
 	got, err := check(workflow)
 	if err != nil {
 		t.Fatalf("check failed: %v", err)

@@ -8,7 +8,7 @@ change once, in a first job (the scope gate), and every other job acts on that a
 
 | Scope     | When                                                       | What runs                                                                                    |
 | --------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `docs`    | every changed file is documentation                        | the gate alone; every other job is skipped (a reusable-workflow call or a matrix-named job runs and skips its steps)                |
+| `docs`    | every changed file is documentation                        | the gate, and the repository-wide defences that judge documentation (record, suppression, summary, docs, ci); every other job is skipped (a reusable-workflow call or a matrix-named job runs and skips its steps) |
 | `changed` | an ordinary push or pull request                           | the QA, scoped to what the change touches (the changed files or packages and their dependents) |
 | `full`    | a named full-run trigger fires (below)                     | the full, comprehensive suite                                                                |
 
