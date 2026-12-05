@@ -45,7 +45,7 @@ func scopeCommand(env Env, args []string, stdout, stderr io.Writer) int {
 	return ExitOK
 }
 
-// scopeFlags reads `--event E [--ref R] [--head-ref H]`, each given once; the event is required.
+// scopeFlags reads `--event E [--ref R] [--head-ref H] [--title T]`, each given once; the event is required.
 func scopeFlags(args []string) (record.Change, string) {
 	var change record.Change
 	seen := map[string]bool{}
@@ -59,6 +59,8 @@ func scopeFlags(args []string) (record.Change, string) {
 			target = &change.Ref
 		case "--head-ref":
 			target = &change.HeadRef
+		case "--title":
+			target = &change.Title
 		default:
 			return change, fmt.Sprintf("unknown flag or argument %q for scope; it reads the changed files from standard input, one a line", flag)
 		}

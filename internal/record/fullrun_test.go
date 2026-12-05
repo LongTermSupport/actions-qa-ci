@@ -152,3 +152,47 @@ func TestTheScopeOfAChangeComesFromTheNamedTriggersAlone(t *testing.T) {
 		}
 	}
 }
+
+// The reference trigger set also fires on a pull request titled like a release, and on a push to a
+// release branch, which is the release being prepared.
+func TestAReleaseTitleAndAReleaseBranchPushAreFullRunTriggers(t *testing.T) {
+	both, err := record.Parse([]byte("version: 1\nfullRun:\n  triggers: [release-pr, release-branch, judge-change]\n  releaseBranches: [chore/release, release/**]\n"), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prOnly, err := record.Parse([]byte("version: 1\nfullRun:\n  triggers: [release-pr, judge-change]\n  releaseBranches: [chore/release]\n  releaseTitle: '^Cut [0-9]+'\n"), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name    string
+		rec     *record.Record
+		change  record.Change
+		trigger string
+	}{
+		{"a release title", both, record.Change{Event: "pull_request", HeadRef: "feature/x", Title: "Release v1.2.3", Files: []string{"main.go"}}, record.TriggerReleasePR},
+		{"a title that only mentions a release", both, record.Change{Event: "pull_request", HeadRef: "feature/x", Title: "Fix the Release notes", Files: []string{"main.go"}}, ""},
+		{"a custom title", prOnly, record.Change{Event: "pull_request", HeadRef: "feature/x", Title: "Cut 12", Files: []string{"main.go"}}, record.TriggerReleasePR},
+		{"the default title is replaced", prOnly, record.Change{Event: "pull_request", HeadRef: "feature/x", Title: "Release 1.2.3", Files: []string{"main.go"}}, ""},
+		{"a push to a release branch", both, record.Change{Event: "push", Ref: "refs/heads/release/1.2", Files: []string{"main.go"}}, record.TriggerReleaseBranch},
+		{"a push to another branch", both, record.Change{Event: "push", Ref: "refs/heads/feature/x", Files: []string{"main.go"}}, ""},
+		{"a push to a release branch, not declared", prOnly, record.Change{Event: "push", Ref: "refs/heads/chore/release", Files: []string{"main.go"}}, ""},
+	}
+	for _, c := range cases {
+		_, trigger := c.rec.ScopeOf(c.change)
+		if trigger != c.trigger {
+			t.Errorf("%s: trigger %q, want %q", c.name, trigger, c.trigger)
+		}
+	}
+
+	for name, section := range map[string]string{
+		"release-branch with no branches": "  triggers: [release-branch, judge-change, scheduled]\n",
+		"a title that is no expression":   "  triggers: [release-pr, judge-change]\n  releaseBranches: [chore/release]\n  releaseTitle: '['\n",
+		"a title with no release-pr":      "  triggers: [judge-change]\n  releaseTitle: '^Release'\n",
+	} {
+		if _, err := record.Parse([]byte("version: 1\nfullRun:\n"+section), everythingIsKnown); !errors.Is(err, record.ErrInvalid) {
+			t.Errorf("%s: %v, want the record refused", name, err)
+		}
+	}
+}

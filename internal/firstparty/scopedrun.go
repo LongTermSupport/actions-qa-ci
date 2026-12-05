@@ -31,10 +31,11 @@ func decidesByEvent(condition string) bool {
 
 // triggerEvents names, for each trigger, the event of on: it needs to fire at all.
 var triggerEvents = map[string]string{
-	record.TriggerManual:     "workflow_dispatch",
-	record.TriggerScheduled:  "schedule",
-	record.TriggerReleasePR:  "pull_request",
-	record.TriggerReleaseTag: "push",
+	record.TriggerManual:        "workflow_dispatch",
+	record.TriggerScheduled:     "schedule",
+	record.TriggerReleasePR:     "pull_request",
+	record.TriggerReleaseBranch: "push",
+	record.TriggerReleaseTag:    "push",
 }
 
 // CheckScopedRun is the check on one workflow against the standard of actionsqaci.scopedRun. A
