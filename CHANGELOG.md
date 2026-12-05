@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- `actionsqaci.scopedRun` no longer reports three things that are not defects. A workflow whose
+  every job calls a reusable workflow (`uses:`) is not asked for a scope gate: the called workflow
+  has its own. A record that states no `fullRun.triggers` demands nothing of a workflow's `on:`
+  (the defaults are the project's, and another workflow may fire them); one that states them is
+  still held to each. `scheduled` is optional: leaving it out needs no `unscheduledReason`. And an
+  `if:` is a full-run condition outside the named set only when it reads the event, the refs, the
+  manual inputs or the schedule; a guard on `github.event.pull_request.draft` or `.head.repo.fork`
+  is allowed.
+
 - `actionsqaci.docsOnlyPush` and the `actionsqaci.scopedRun` standard no longer require a docs-only
   change to run "the gate alone". A job that reads the gate's answer in its own `env`, script,
   `with:` or step `if:` decides for itself what runs, and need not skip, so the repository-wide

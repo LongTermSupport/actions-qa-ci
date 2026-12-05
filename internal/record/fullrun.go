@@ -112,6 +112,11 @@ func (f FullRun) EffectiveTriggers() []string {
 	return defaultTriggers
 }
 
+// StatedTriggers are the triggers the record names itself, and whether it names any: a project that
+// states them has chosen each, so a workflow that cannot fire one is wrong; the defaults belong to
+// the project, not to every workflow.
+func (f FullRun) StatedTriggers() ([]string, bool) { return f.Triggers, f.triggersStated }
+
 // Declares says whether the project uses the named trigger.
 func (f FullRun) Declares(trigger string) bool {
 	return slices.Contains(f.EffectiveTriggers(), trigger)
@@ -157,8 +162,8 @@ func fullRunFaults(f FullRun) []string {
 	switch reason := reasonFault(normalise(f.UnscheduledReason), scopedRunID); {
 	case scheduled && f.UnscheduledReason != "":
 		faults = append(faults, "fullRun: unscheduledReason is given, but triggers names scheduled; remove one")
-	case !scheduled && reason != "":
-		faults = append(faults, "fullRun: triggers leaves out scheduled, the weekly full run that catches drift no diff shows, and unscheduledReason "+reason)
+	case !scheduled && f.UnscheduledReason != "" && reason != "":
+		faults = append(faults, "fullRun: unscheduledReason "+reason)
 	}
 
 	merges := slices.Contains(triggers, TriggerReleasePR)

@@ -58,7 +58,6 @@ func TestAFullRunSectionThatLosesProtectionIsRefused(t *testing.T) {
 		"an unknown trigger":       {"  triggers: [judge-change, scheduled, nightly]\n", `"nightly" is not one of`},
 		"a trigger twice":          {"  triggers: [judge-change, scheduled, judge-change]\n", "judge-change twice"},
 		"judge-change left out":    {"  triggers: [manual, scheduled]\n", "judge-change"},
-		"no schedule, no reason":   {"  triggers: [judge-change]\n", "unscheduledReason"},
 		"no schedule, weak reason": {"  triggers: [judge-change]\n  unscheduledReason: not needed\n", "unscheduledReason"},
 		"a reason with a schedule": {"  triggers: [judge-change, scheduled]\n  unscheduledReason: " + unscheduledReason + "\n", "unscheduledReason"},
 		"release-pr, no branch":    {"  triggers: [release-pr, judge-change, scheduled]\n", "releaseBranches"},
@@ -71,6 +70,12 @@ func TestAFullRunSectionThatLosesProtectionIsRefused(t *testing.T) {
 		_, err := record.Parse([]byte("version: 1\nfullRun:\n"+c.section), everythingIsKnown)
 		if !errors.Is(err, record.ErrInvalid) || !strings.Contains(err.Error(), c.mention) {
 			t.Errorf("%s: error %v, want the record refused mentioning %q", name, err, c.mention)
+		}
+	}
+
+	for name, section := range map[string]string{"no schedule, no reason": "  triggers: [judge-change]\n"} {
+		if _, err := record.Parse([]byte("version: 1\nfullRun:\n"+section), everythingIsKnown); err != nil {
+			t.Errorf("%s: %v, want it accepted: a scheduled run is optional", name, err)
 		}
 	}
 
