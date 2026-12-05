@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- `actionsqaci.docsOnlyPush` and the `actionsqaci.scopedRun` standard no longer require a docs-only
+  change to run "the gate alone". A job that reads the gate's answer in its own `env`, script,
+  `with:` or step `if:` decides for itself what runs, and need not skip, so the repository-wide
+  defences (record, suppression, summary, docs, ci) can run on documentation. A workflow whose every
+  other job skips, in a repository that tracks `docs/defences/*.md` pages, is now reported: those
+  pages are judged by defences the skip hides, and a broken page merged green.
+
 - `actionsqaci.docsOnlyPush` reports a job that calls a reusable workflow (`uses:`), or a matrix job
   (unnamed, or named from its matrix), when it skips on the scope gate: a skipped caller reports no check of its own,
   so its nested required checks stay Expected and a docs-only change cannot merge. The job must run,

@@ -103,6 +103,14 @@ the matrix (or no name at all) leaves one per entry. The rule checks that the an
 (`with: scope: ${{ needs.<gate>.outputs.scope }}`) and let the called workflow skip its steps. The gate, the complete example workflow and
 the standard for when the full suite runs are on the page of `actionsqaci.scopedRun`.
 
+A job that reads the gate's answer anywhere but its own `if:` (an `env`, a script, a `with:` input,
+a step's `if:`) decides for itself what a docs-only change runs, and need not skip. A workflow
+whose every other job skips, in a repository that tracks defence pages (`docs/defences/*.md`), is
+reported: those pages, and the generated agent summary, are read by defences (`gqaci.docs.orphan`,
+`gqaci.docs.dangling`, `gqaci.summary.stale`) that `docs/**` hides from a Go-only run, so a broken
+page merges green. Run the repository-wide stages on a docs-only change
+(`go tool go-qa run -t record -t suppression -t summary -t docs -t ci`) and skip the rest.
+
 A file is documentation to `actions-qa scope` when the `paths` filter
 `["**.md", "docs/**", "!**/CLAUDE.md", "!**/AGENTS.md", "!.claude/**", "!.github/**"]` admits it
 or the record's `docsOnly.paths` names it, and no `docsOnly.inputs` entry names it: the files the

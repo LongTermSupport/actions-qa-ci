@@ -255,6 +255,46 @@ func TestACallerThatPassesTheAnswerIsAccepted(t *testing.T) {
 	}
 }
 
+// A job that reads the gate's answer in its own env, run or step conditions decides what a docs-only
+// change runs: the repository-wide defences (record, suppression, summary, docs, ci) judge pages and
+// the generated summary that docs/** hides from a Go-only run.
+func TestAJobThatReadsTheAnswerItselfIsAccepted(t *testing.T) {
+	cases := map[string]string{
+		"in env and run": "  defences:\n    needs: changes\n    runs-on: ubuntu-latest\n    env:\n      SCOPE: ${{ needs.changes.outputs.scope }}\n    steps:\n      - run: |\n          if [ \"$SCOPE\" = docs ]; then go tool go-qa run -t docs; else go tool go-qa run; fi\n",
+		"in a step if":   "  defences:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps:\n      - run: go tool go-qa run -t docs\n      - if: needs.changes.outputs.scope != 'docs'\n        run: go tool go-qa run\n",
+	}
+	for name, job := range cases {
+		for id, check := range triggerRules() {
+			if got := runRule(t, check, map[string]string{workflow: gateHead + job}); len(got) != 0 {
+				t.Errorf("%s: rule %s: %v, want none: the job reads the answer and decides for itself", name, id, got)
+			}
+		}
+	}
+}
+
+func TestAGateAloneInARepositoryWithDefencePagesIsAFinding(t *testing.T) {
+	files := map[string]string{
+		workflow:             greenGate,
+		"docs/defences/x.md": "# x\n",
+	}
+	expanded := map[string]string{}
+	var tracked []string
+	for name, text := range files {
+		expanded[name] = globs(text)
+		tracked = append(tracked, name)
+	}
+	inTree(t, expanded)
+	gitindextest.Write(t, ".", gitindextest.Files(tracked...)...)
+
+	got, err := firstparty.CheckDocsOnlyPush(everything)(workflow)
+	if err != nil {
+		t.Fatalf("check failed: %v", err)
+	}
+	if len(got) != 1 || !strings.Contains(got[0].Message, "docs/defences") || !strings.Contains(got[0].Message, "-t record") {
+		t.Errorf("findings %v, want one saying the gate alone skips the defences that judge docs/defences pages, naming the stages to run", got)
+	}
+}
+
 func TestAGateWhoseAnswerIsNeverConsultedIsAFinding(t *testing.T) {
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: gateHead})
 	if len(got) != 1 || got[0].Line != 9 || !strings.Contains(got[0].Message, "never consulted") {
