@@ -138,6 +138,12 @@ A job that needs the gate directly must also run when the gate fails: write its 
 `always()`), a failed gate skips the job, which reports success, so a broken gate runs nothing. An
 empty answer is not `'docs'`, so the job then runs.
 
+The gate must list the changed files with `git diff --name-only --no-renames`: without it git lists a
+renamed file by its new name alone, so moving `main.go` to `docs/main.go` shows only `docs/main.go`,
+which is documentation, and the removal of code is judged docs-only. A gate script that lists
+files with `git diff --name-only` or `--name-status` and no `--no-renames` is reported at the
+gate job.
+
 The `if:` is read as text and not evaluated beyond that: a condition that is true or false by other
 means (`dbf.json`, `scoped-run-expressions-not-evaluated`) is not caught.
 

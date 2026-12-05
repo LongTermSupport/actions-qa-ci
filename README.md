@@ -51,7 +51,7 @@ go run ./cmd/actions-qa rules            # every active rule, without running it
 go run ./cmd/actions-qa rule-doc <id>    # the page for a rule identifier, offline
 go run ./cmd/actions-qa check            # every lane over the project's files (-t lane[,lane], --format, path…)
 go run ./cmd/actions-qa rule <id> <path> # one rule on one file, only its findings (--format text|agent|json|github)
-git diff --name-only main | go run ./cmd/actions-qa scope --event push  # scope=docs|changed|full, and the full-run trigger
+git diff --name-only --no-renames main | go run ./cmd/actions-qa scope --event push  # scope=docs|changed|full, and the full-run trigger
 go run ./cmd/actions-qa help
 ```
 

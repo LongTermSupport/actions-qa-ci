@@ -172,7 +172,7 @@ jobs:
       scope: ${{ steps.gate.outputs.scope }}
     steps:
       - id: gate
-        run: git diff --name-only "$BASE" "$GITHUB_SHA" | actions-qa scope --event "$EVENT" >> "$GITHUB_OUTPUT"
+        run: git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | actions-qa scope --event "$EVENT" >> "$GITHUB_OUTPUT"
 `
 	gatedTest = `  test:
     needs: changes
@@ -342,7 +342,7 @@ func TestAJobThatTheFailureOfTheGateSkipsIsAFinding(t *testing.T) {
 
 func TestTheGateCommandMayBeRunThroughGoOrFromAPath(t *testing.T) {
 	for _, command := range []string{"go run ./cmd/actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", "./bin/actions-qa scope >> \"$GITHUB_OUTPUT\"", "EVENT=push actions-qa scope >> \"$GITHUB_OUTPUT\""} {
-		text := strings.Replace(greenGate, "git diff --name-only \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", command, 1)
+		text := strings.Replace(greenGate, "git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", command, 1)
 		if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text}); len(got) != 0 {
 			t.Errorf("%s: findings %v, want none: it runs the gate", command, got)
 		}
@@ -350,7 +350,7 @@ func TestTheGateCommandMayBeRunThroughGoOrFromAPath(t *testing.T) {
 }
 
 func TestTheGateCommandInOtherShapesIsStillAGate(t *testing.T) {
-	const original = "git diff --name-only \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\""
+	const original = "git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\""
 	for _, command := range []string{
 		"if [ -n \"$BASE\" ]; then actions-qa scope >> \"$GITHUB_OUTPUT\"; fi",
 		"sudo actions-qa scope >> \"$GITHUB_OUTPUT\"",
@@ -384,8 +384,41 @@ func TestOnlyAConditionThatSkipsDocumentationOnEveryBranchSkipsIt(t *testing.T) 
 	}
 }
 
+// A rename of main.go to docs/main.go lists only docs/main.go unless renames are turned off: the
+// removal of code would then be judged documentation.
+func TestAGateThatListsChangesWithoutNoRenamesIsAFinding(t *testing.T) {
+	blind := strings.Replace(greenGate, "--name-only --no-renames", "--name-only", 1)
+	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: blind})
+	if len(got) != 1 || got[0].Line != 9 || !strings.Contains(got[0].Message, "--no-renames") {
+		t.Errorf("findings %v, want one at the gate (line 9) naming --no-renames", got)
+	}
+
+	for _, command := range []string{
+		"git diff --name-status --no-renames \"$BASE\" \"$GITHUB_SHA\"",
+		"git diff --no-renames --name-only \"$BASE\" \"$GITHUB_SHA\"",
+		"git -c core.quotepath=off diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\"",
+	} {
+		text := strings.Replace(greenGate, "git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\"", command, 1)
+		if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text}); len(got) != 0 {
+			t.Errorf("%s: findings %v, want none", command, got)
+		}
+	}
+
+	for _, command := range []string{
+		"git diff --name-status \"$BASE\" \"$GITHUB_SHA\"",
+		"git -c core.quotepath=off diff --name-only \"$BASE\" \"$GITHUB_SHA\"",
+		"git diff --name-only --find-renames \"$BASE\" \"$GITHUB_SHA\"",
+	} {
+		text := strings.Replace(greenGate, "git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\"", command, 1)
+		got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text})
+		if len(got) != 1 || !strings.Contains(got[0].Message, "--no-renames") {
+			t.Errorf("%s: findings %v, want one naming --no-renames", command, got)
+		}
+	}
+}
+
 func TestAnEchoOfTheGateCommandIsNoGate(t *testing.T) {
-	text := strings.Replace(greenGate, "git diff --name-only \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", "echo actions-qa scope", 1)
+	text := strings.Replace(greenGate, "git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", "echo actions-qa scope", 1)
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text})
 	if len(got) != 1 || !strings.Contains(got[0].Message, "runs this workflow in full") {
 		t.Errorf("findings %v, want the unfiltered push reported: an echo is no gate", got)

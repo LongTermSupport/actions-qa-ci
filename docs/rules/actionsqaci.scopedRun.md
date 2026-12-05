@@ -134,7 +134,7 @@ jobs:
           # which scope reads as unknown-change and runs in full.
           changed=""
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
+            changed="$(git diff --name-only --no-renames "$BASE" "$GITHUB_SHA")"
           fi
           printf '%s\n' "$changed" |
             actions-qa scope --event "$EVENT" --ref "$REF" --head-ref "$HEAD_REF" >> "$GITHUB_OUTPUT"
@@ -160,6 +160,10 @@ jobs:
             make test
           fi
 ```
+
+The gate lists changes with `--no-renames`, which names both sides of a rename: a file moved
+into `docs/` is also a file gone from the code (`actionsqaci.docsOnlyPush` reports a gate
+without it).
 
 The test job runs on `!cancelled()`, so a gate that fails leaves the scope empty. Empty is not
 `docs`, so the job runs, and anything but `changed` is a full run: a broken gate costs time,
