@@ -22,6 +22,35 @@ func TestWithNoFullRunSectionTheStandardTriggersApply(t *testing.T) {
 	}
 }
 
+// What judges everything is the workflows, the QA and lint configuration, the module files and the
+// pinned tool versions, wherever in the tree they sit: a diff cannot bound the effect of any.
+func TestTheDefaultJudgePathsCoverTheQAAndLintConfigurationAndPinnedTools(t *testing.T) {
+	rec, err := record.Parse([]byte("version: 1\n"), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{
+		".golangci.yml":                true,
+		".golangci.yaml":               true,
+		"svc/.golangci.toml":           true,
+		"qa/go-qa.toml":                true,
+		"qa/rules/x.yml":               true,
+		"tools/qa/go-qa.toml":          true,
+		"tools.lock":                   true,
+		"svc/tools.lock":               true,
+		"go.work":                      true,
+		".github/actions/x/action.yml": true,
+		"internal/qa_helper/x.go":      false,
+		"internal/cli/golangci.go":     false,
+		"docs/qa.md":                   false,
+		"docs/qa/guide.md":             true,
+	} {
+		if got := rec.FullRun.IsJudge(p); got != want {
+			t.Errorf("IsJudge(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
 func TestAFullRunSectionDeclaresItsTriggers(t *testing.T) {
 	data := "version: 1\nfullRun:\n  triggers: [release-pr, manual, judge-change, scheduled]\n  releaseBranches: [chore/release]\n  judgePaths: [internal/toolchain/manifest.json]\n"
 	rec, err := record.Parse([]byte(data), everythingIsKnown)
