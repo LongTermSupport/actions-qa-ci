@@ -69,6 +69,24 @@ func TestScopeReadsTheRecordForDocsAndFullRuns(t *testing.T) {
 	}
 }
 
+func TestScopeReadsAReleaseTitleAndAReleaseBranchPush(t *testing.T) {
+	withRecord(t, "version: 1\nfullRun:\n  triggers: [release-pr, release-branch, judge-change, scheduled]\n  releaseBranches: [chore/release]\n")
+
+	for _, c := range []struct {
+		args   []string
+		answer string
+	}{
+		{[]string{"--event", "pull_request", "--ref", "refs/pull/1/merge", "--head-ref", "feature/x", "--title", "Release 1.4.0"}, "scope=full\nfull-trigger=release-pr\n"},
+		{[]string{"--event", "pull_request", "--ref", "refs/pull/1/merge", "--head-ref", "feature/x", "--title", "Fix the release notes"}, "scope=changed\nfull-trigger=\n"},
+		{[]string{"--event", "push", "--ref", "refs/heads/chore/release"}, "scope=full\nfull-trigger=release-branch\n"},
+		{[]string{"--event", "push", "--ref", "refs/heads/feature/x"}, "scope=changed\nfull-trigger=\n"},
+	} {
+		if got := scope(t, "main.go\n", c.args...); got.code != cli.ExitOK || got.stdout != c.answer {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want %q", c.args, got.code, got.stdout, got.stderr, c.answer)
+		}
+	}
+}
+
 func TestScopeWithNoRecordUsesTheDefaults(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if got := scope(t, "README.md\n", onPush...); got.code != cli.ExitOK || got.stdout != "scope=docs\nfull-trigger=\n" {

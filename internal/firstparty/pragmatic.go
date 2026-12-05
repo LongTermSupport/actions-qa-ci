@@ -493,7 +493,8 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 	return true, found, nil
 }
 
-// listsChanges matches a git diff command that lists file names.
+// The patterns blindListing reads a script with: a git diff command, the flags that make it list
+// names, a line continuation, and the separators between commands.
 var (
 	gitDiff     = regexp.MustCompile(`\bgit\b.*(^|\s)diff(\s|$)`)
 	listsNames  = regexp.MustCompile(`--name-(only|status)\b`)
@@ -520,10 +521,15 @@ func blindListing(script string) bool {
 	return false
 }
 
-// renameFindings reports a gate whose script lists the changed files without --no-renames: git then
-// lists a renamed file by its new name alone, so moving main.go to docs/main.go shows only
-// docs/main.go, which counts as documentation, and the removal of code is judged docs-only. One
-// finding for each gate job.
+// renameFindings reports what a gate's own script gets wrong in measuring the change:
+//   - it lists the changed files without --no-renames: git then lists a renamed file by its new
+//     name alone, so moving main.go to docs/main.go shows only docs/main.go, which counts as
+//     documentation, and the removal of code is judged docs-only;
+//   - it measures from github.event.before without a merge-base: a push to a feature branch is
+//     then measured from the last push, so a documentation-only commit carries an earlier red
+//     code commit of the same branch through.
+//
+// One finding of each kind for each gate job.
 func renameFindings(top *yaml.Node, file string) ([]finding.Finding, error) {
 	_, jobs := entry(top, "jobs")
 	if jobs == nil || jobs.Kind != yaml.MappingNode {
@@ -531,26 +537,51 @@ func renameFindings(top *yaml.Node, file string) ([]finding.Finding, error) {
 	}
 	var found []finding.Finding
 	for id, gate := range docsGates(jobs) {
-		_, steps := entry(resolve(jobsBody(jobs, id)), "steps")
+		body := resolve(jobsBody(jobs, id))
+		_, steps := entry(body, "steps")
 		if steps == nil || steps.Kind != yaml.SequenceNode {
 			continue
 		}
+		_, jobEnv := entry(body, "env")
+		blind, lastPush := false, false
 		for _, step := range steps.Content {
 			_, run := entry(step, "run")
-			if run == nil || run.Kind != yaml.ScalarNode || !blindListing(run.Value) {
+			if run == nil || run.Kind != yaml.ScalarNode || !runsGate(run.Value) {
 				continue
 			}
+			blind = blind || blindListing(run.Value)
+			_, stepEnv := entry(step, "env")
+			reads := mentions(run, "github.event.before") || (stepEnv != nil && mentions(stepEnv, "github.event.before")) || (jobEnv != nil && mentions(jobEnv, "github.event.before"))
+			lastPush = lastPush || (reads && !takesMergeBase(run.Value))
+		}
+		if blind {
 			f, err := newFinding(DocsOnlyPush, file, gate.key.Line, gate.key.Column, fmt.Sprintf("job %s lists the changed files without --no-renames: git then lists a renamed file by its new name alone, so moving main.go to docs/main.go shows only docs/main.go (documentation) and the removal of code is judged docs-only. Write git diff --name-only --no-renames, which lists both sides of a rename", id))
 			if err != nil {
 				return nil, err
 			}
 			found = append(found, f)
-
-			break
+		}
+		if lastPush {
+			f, err := newFinding(DocsOnlyPush, file, gate.key.Line, gate.key.Column, fmt.Sprintf("job %s measures from github.event.before, the last push, without a git merge-base: a push to a feature branch is then judged by its last commit alone, so a documentation-only commit carries an earlier code commit of the branch through unjudged. Measure a push to a branch other than the default from `git merge-base origin/<default> $GITHUB_SHA`, and a push to the default branch from github.event.before", id))
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, f)
 		}
 	}
 
 	return found, nil
+}
+
+// takesMergeBase says whether a script runs git merge-base: a comment that names it does not.
+func takesMergeBase(script string) bool {
+	for _, line := range strings.Split(script, "\n") {
+		if trimmed := strings.TrimSpace(line); !strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "merge-base") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // jobsBody is the body of the job with the id.
@@ -564,6 +595,8 @@ func jobsBody(jobs *yaml.Node, id string) *yaml.Node {
 	return nil
 }
 
+// docsGateJudgement judges the jobs of a gated workflow against the gate: its answer is a job
+// output, some job reads it, and every other job skips on it or handles it itself.
 func docsGateJudgement(top *yaml.Node, file string) (bool, []finding.Finding, error) {
 	_, jobs := entry(top, "jobs")
 	if jobs == nil || jobs.Kind != yaml.MappingNode {

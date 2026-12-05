@@ -2,6 +2,7 @@ package record
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -14,8 +15,12 @@ import (
 const (
 	// TriggerReleaseTag is a push of a tag.
 	TriggerReleaseTag = "release-tag"
-	// TriggerReleasePR is a pull request from one of the record's release branches.
+	// TriggerReleasePR is a pull request from one of the record's release branches, or titled as a
+	// release (ReleaseTitle).
 	TriggerReleasePR = "release-pr"
+	// TriggerReleaseBranch is a push to one of the record's release branches: the release being
+	// prepared.
+	TriggerReleaseBranch = "release-branch"
 	// TriggerManual is a run started by hand (workflow_dispatch).
 	TriggerManual = "manual"
 	// TriggerJudgeChange is a change to what judges everything: workflows, QA configuration,
@@ -36,7 +41,7 @@ const (
 )
 
 // namedTriggers are the triggers a record may declare, in the order they are listed.
-var namedTriggers = []string{TriggerReleaseTag, TriggerReleasePR, TriggerManual, TriggerJudgeChange, TriggerScheduled}
+var namedTriggers = []string{TriggerReleaseTag, TriggerReleasePR, TriggerReleaseBranch, TriggerManual, TriggerJudgeChange, TriggerScheduled}
 
 // defaultTriggers are the triggers when the record states none: release-pr needs the record
 // to name the release branches.
@@ -69,19 +74,23 @@ type FullRun struct {
 	// ReleaseBranches are patterns (GitHub's filter language) of the branches a release-pr
 	// pull request comes from.
 	ReleaseBranches []string
+	// ReleaseTitle is a regular expression (Go's syntax) for the title of a pull request that cuts
+	// a release; DefaultReleaseTitle when the record gives none.
+	ReleaseTitle string
 	// JudgePaths are patterns (GitHub's filter language) of files that judge everything, beyond
 	// DefaultJudgePaths.
 	JudgePaths []string
 	// UnscheduledReason says why the project has no scheduled full run; optional, and judged when given.
 	UnscheduledReason string
 
-	stated, triggersStated, branchesStated, judgeStated bool
+	stated, triggersStated, branchesStated, judgeStated, titleStated bool
 }
 
 // fullRunDocument is FullRun as the decoder reads it.
 type fullRunDocument struct {
 	Triggers          *[]string `yaml:"triggers"`
 	ReleaseBranches   *[]string `yaml:"releaseBranches"`
+	ReleaseTitle      *string   `yaml:"releaseTitle"`
 	JudgePaths        *[]string `yaml:"judgePaths"`
 	UnscheduledReason *string   `yaml:"unscheduledReason"`
 }
@@ -96,6 +105,9 @@ func fullRunFrom(doc *fullRunDocument, written bool) FullRun {
 	}
 	if doc.ReleaseBranches != nil {
 		f.ReleaseBranches, f.branchesStated = *doc.ReleaseBranches, true
+	}
+	if doc.ReleaseTitle != nil {
+		f.ReleaseTitle, f.titleStated = *doc.ReleaseTitle, true
 	}
 	if doc.JudgePaths != nil {
 		f.JudgePaths, f.judgeStated = *doc.JudgePaths, true
@@ -137,6 +149,21 @@ func (f FullRun) IsJudge(p string) bool {
 	return false
 }
 
+// DefaultReleaseTitle is the title of a pull request that cuts a release when the record names no
+// other: "Release 1.2.3", with or without a v.
+const DefaultReleaseTitle = `^Release v?[0-9]+\.[0-9]+\.[0-9]+`
+
+// IsReleaseTitle says whether a pull request's title cuts a release.
+func (f FullRun) IsReleaseTitle(title string) bool {
+	pattern := DefaultReleaseTitle
+	if f.titleStated {
+		pattern = f.ReleaseTitle
+	}
+	re, err := regexp.Compile(pattern)
+
+	return title != "" && err == nil && re.MatchString(title)
+}
+
 // IsReleaseBranch says whether a pull request from the branch is release-pr.
 func (f FullRun) IsReleaseBranch(branch string) bool {
 	return branch != "" && ghfilter.Included(f.ReleaseBranches, branch)
@@ -171,11 +198,20 @@ func fullRunFaults(f FullRun) []string {
 	}
 
 	merges := slices.Contains(triggers, TriggerReleasePR)
+	releases := merges || slices.Contains(triggers, TriggerReleaseBranch)
 	switch {
-	case merges && len(f.ReleaseBranches) == 0:
-		faults = append(faults, "fullRun: triggers names release-pr, so releaseBranches names the branches a release pull request comes from")
-	case !merges && f.branchesStated:
-		faults = append(faults, "fullRun: releaseBranches is given, but triggers does not name release-pr; remove one")
+	case releases && len(f.ReleaseBranches) == 0:
+		faults = append(faults, "fullRun: triggers names release-pr or release-branch, so releaseBranches names the branches a release comes from")
+	case !releases && f.branchesStated:
+		faults = append(faults, "fullRun: releaseBranches is given, but triggers names neither release-pr nor release-branch; remove one")
+	}
+	switch {
+	case f.titleStated && !merges:
+		faults = append(faults, "fullRun: releaseTitle is given, but triggers does not name release-pr; remove one")
+	case f.titleStated:
+		if _, err := regexp.Compile(f.ReleaseTitle); err != nil || f.ReleaseTitle == "" {
+			faults = append(faults, fmt.Sprintf("fullRun: releaseTitle %q is not a regular expression", f.ReleaseTitle))
+		}
 	}
 	faults = append(faults, patternFaults("releaseBranches", f.ReleaseBranches)...)
 
@@ -202,7 +238,9 @@ func patternFaults(key string, patterns []string) []string {
 // names, and the files the change touches.
 type Change struct {
 	Event, Ref, HeadRef string
-	Files               []string
+	// Title is the title of the pull request, empty for any other event.
+	Title string
+	Files []string
 }
 
 // ScopeOf decides the scope of a change, and for a full run the trigger that fired. Only the
@@ -216,8 +254,10 @@ func (r *Record) ScopeOf(c Change) (string, string) {
 		return ScopeFull, TriggerScheduled
 	case c.Event == "push" && strings.HasPrefix(c.Ref, "refs/tags/") && f.Declares(TriggerReleaseTag):
 		return ScopeFull, TriggerReleaseTag
-	case c.Event == "pull_request" && f.Declares(TriggerReleasePR) && f.IsReleaseBranch(c.HeadRef):
+	case c.Event == "pull_request" && f.Declares(TriggerReleasePR) && (f.IsReleaseBranch(c.HeadRef) || f.IsReleaseTitle(c.Title)):
 		return ScopeFull, TriggerReleasePR
+	case c.Event == "push" && f.Declares(TriggerReleaseBranch) && strings.HasPrefix(c.Ref, "refs/heads/") && f.IsReleaseBranch(strings.TrimPrefix(c.Ref, "refs/heads/")):
+		return ScopeFull, TriggerReleaseBranch
 	case len(c.Files) == 0:
 		return ScopeFull, TriggerUnknownChange
 	case slices.ContainsFunc(c.Files, f.IsJudge):

@@ -145,6 +145,13 @@ files with `git diff --name-only` or `--name-status` and no `--no-renames` is re
 gate job. Only `git diff` in the gate step's own script is read: a listing made by another step,
 by `git log`, `git show` or a variable holding the command is not seen.
 
+The gate must also measure a push from the right base. A gate that reads `github.event.before` and
+takes no `git merge-base` is reported: a push to a feature branch is then judged by its last
+commit alone, so a documentation-only commit carries an earlier code commit of the branch through
+unjudged. Take the merge base with the default branch for a push to any other branch, and the
+`before` commit for a push to the default branch (which is often the dev line); the example on the
+page of `actionsqaci.scopedRun` shows it.
+
 The `if:` is read as text and not evaluated beyond that: a condition that is true or false by other
 means (`dbf.json`, `scoped-run-expressions-not-evaluated`) is not caught.
 

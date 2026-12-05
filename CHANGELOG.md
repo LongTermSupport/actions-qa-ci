@@ -2,7 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- **The release triggers of the reference.** `fullRun.triggers` may name `release-branch`, a push to
+  one of `releaseBranches`, which runs the full suite (the release being prepared); `release-pr`
+  also fires on a pull request whose title matches `fullRun.releaseTitle` (default `^Release
+  v?[0-9]+\.[0-9]+\.[0-9]+`, a Go regular expression). `actions-qa scope` takes the title as
+  `--title`. `releaseBranches` is needed by either trigger and `releaseTitle` needs `release-pr`.
+
 ### Fixed
+
+- A push to a branch other than the default is measured from its merge base with the default branch,
+  not from the last push (`github.event.before`): a documentation-only commit pushed to a feature
+  branch could hide an earlier red code commit of the same branch. The `scopedRun` example and this
+  repository's own CI gate do so, and `actionsqaci.docsOnlyPush` reports a gate that reads
+  `github.event.before` and takes no `git merge-base`.
 
 - `actionsqaci.docsOnlyPush` reports a scope gate that lists the changed files with `git diff
   --name-only` or `--name-status` and no `--no-renames`. Without it a rename of `main.go` to
