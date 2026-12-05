@@ -6,7 +6,7 @@
 
 - `actionsqaci.docsOnlyPush` and `actionsqaci.scopedRun` read the scope gate by what it does, not by
   words. A job's skip condition must skip documentation (`!= 'docs'`, or `== 'changed'` or
-  `'full'`): `== 'docs'`, a bare answer and `... || true` are reported. A job that needs the gate
+  `'full'`): `== 'docs'`, a bare answer and `... || true` are reported. A job that skips on the gate
   must also run when the gate fails (`!cancelled()` or `always()` in its `if:`); before, a failed
   gate skipped it and it reported success. `echo actions-qa scope` is no gate. And the scope is
   read only when the work uses it: an `env` nothing reads and a step `if:` that only compares with

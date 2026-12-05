@@ -349,6 +349,41 @@ func TestTheGateCommandMayBeRunThroughGoOrFromAPath(t *testing.T) {
 	}
 }
 
+func TestTheGateCommandInOtherShapesIsStillAGate(t *testing.T) {
+	const original = "git diff --name-only \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\""
+	for _, command := range []string{
+		"if [ -n \"$BASE\" ]; then actions-qa scope >> \"$GITHUB_OUTPUT\"; fi",
+		"sudo actions-qa scope >> \"$GITHUB_OUTPUT\"",
+		"\"$BIN_DIR/actions-qa\" scope >> \"$GITHUB_OUTPUT\"",
+		"echo start && actions-qa scope >> \"$GITHUB_OUTPUT\"",
+		"go run -mod=mod ./cmd/actions-qa scope >> \"$GITHUB_OUTPUT\"",
+	} {
+		text := strings.Replace(greenGate, original, command, 1)
+		if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text}); len(got) != 0 {
+			t.Errorf("%s: findings %v, want none: it runs the gate", command, got)
+		}
+	}
+}
+
+func TestOnlyAConditionThatSkipsDocumentationOnEveryBranchSkipsIt(t *testing.T) {
+	const run = "    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	const answer = "needs.changes.outputs.scope"
+	for condition, want := range map[string]bool{
+		"!cancelled() && " + answer + " != 'docs'":                                  true,
+		"!cancelled() && !(" + answer + " == 'docs')":                               true,
+		"!cancelled() && (" + answer + " == 'changed' || " + answer + " == 'full')": true,
+		"!cancelled() && " + answer + " != 'docs' || github.run_attempt > 1":        false,
+		"!cancelled() && (" + answer + " == 'changed' || " + answer + " == 'docs')": false,
+		"cancelled() && " + answer + " != 'docs'":                                   false,
+	} {
+		job := "  lint:\n    needs: changes\n    if: ${{ " + condition + " }}\n" + run
+		got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: gateHead + job})
+		if (len(got) == 0) != want {
+			t.Errorf("if: %s: findings %v, accepted = %v, want %v", condition, got, len(got) == 0, want)
+		}
+	}
+}
+
 func TestAnEchoOfTheGateCommandIsNoGate(t *testing.T) {
 	text := strings.Replace(greenGate, "git diff --name-only \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", "echo actions-qa scope", 1)
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text})

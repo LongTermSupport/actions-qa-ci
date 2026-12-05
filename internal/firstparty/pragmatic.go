@@ -263,14 +263,17 @@ func docsOnlyFindings(rec *record.Record, file string) ([]finding.Finding, error
 }
 
 // docsGateRun matches a run: script that asks `actions-qa scope` for its answer.
-var docsGateRun = regexp.MustCompile(`(^|[|;&(]|\$\()\s*(\w+=\S*\s+)*(go\s+run\s+)?([\w./-]+/)?actions-qa\s+scope(\s|$)`)
+var docsGateRun = regexp.MustCompile(`(^|[\s/|;&(\x60"'])actions-qa["']?\s+scope(\s|$)`)
 
-// runsGate says whether a script runs actions-qa scope: a line that starts the command, not one
-// that echoes its name or comments it out.
+// runsGate says whether a script runs actions-qa scope: a line that echoes or prints its name
+// alone, or is a comment, is not the command.
 func runsGate(script string) bool {
 	for _, line := range strings.Split(script, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "echo ") || strings.HasPrefix(trimmed, "printf ") {
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if (strings.HasPrefix(trimmed, "echo ") || strings.HasPrefix(trimmed, "printf ")) && !strings.ContainsAny(trimmed, "&;|") {
 			continue
 		}
 		if docsGateRun.MatchString(trimmed) {
@@ -281,22 +284,34 @@ func runsGate(script string) bool {
 	return false
 }
 
-// skipsDocs says whether a job's if: skips a docs-only change by its gate's answer: it compares
-// the answer with 'docs' for inequality, or with 'changed' or 'full' for equality, and has no
-// branch that is always true.
+// skipsDocs says whether a job's if: skips a docs-only change by its gate's answer: every branch
+// of an || compares the answer with 'docs' for inequality, or with 'changed' or 'full' for
+// equality (or negates an equality with 'docs'), so no branch runs the job for documentation.
 func skipsDocs(condition, consult string) bool {
-	text := compact(condition)
-	if strings.Contains(text, "||true") || strings.Contains(text, "||1==1") {
-		return false
+	text := strings.ReplaceAll(strings.ReplaceAll(compact(condition), "(", ""), ")", "")
+	for _, branch := range strings.Split(text, "||") {
+		if !skipsOnBranch(branch, consult) {
+			return false
+		}
 	}
+
+	return true
+}
+
+// skipsOnBranch says whether one operand of an || compares the answer so that documentation fails it.
+func skipsOnBranch(branch, consult string) bool {
 	for _, form := range []string{"!='docs'", `!="docs"`, "=='changed'", `=="changed"`, "=='full'", `=="full"`} {
-		if strings.Contains(text, consult+form) {
+		if strings.Contains(branch, consult+form) {
 			return true
 		}
 	}
 
-	return false
+	return strings.Contains(branch, "!"+consult+"=='docs'") || strings.Contains(branch, "!"+consult+`=="docs"`)
 }
+
+// failedGateRuns says whether an if: lets the job run when the gate fails (its needs failed): it
+// reads !cancelled() or always(), not a bare cancelled().
+var failedGateRuns = regexp.MustCompile(`!\s*cancelled\(\)|\balways\(\)`)
 
 // docsGate is a job whose step runs actions-qa scope, the scope gate: its key, and the expression another
 // job's if: reads its answer with (needs.<job>.outputs.<output>), empty when no output of the job
@@ -393,22 +408,22 @@ func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, m
 
 // readsGateDirectly says whether a job needs a gate and skips documentation by that gate's answer
 // in its own if:, and returns the if:.
-func readsGateDirectly(job *yaml.Node, gates map[string]docsGate) (bool, string) {
+func readsGateDirectly(job *yaml.Node, gates map[string]docsGate) (bool, string, string) {
 	_, ifNode := entry(job, "if")
 	if ifNode == nil || ifNode.Kind != yaml.ScalarNode {
-		return false, ""
+		return false, "", ""
 	}
 	needs, needing := list(job, "needs")
 	if !needing {
-		return false, ""
+		return false, "", ""
 	}
 	for _, need := range needs {
 		if gate, isGate := gates[need]; isGate && skipsDocs(ifNode.Value, gate.consult) {
-			return true, ifNode.Value
+			return true, ifNode.Value, gate.consult
 		}
 	}
 
-	return false, ""
+	return false, "", ""
 }
 
 // readsAnswer reports whether a job reads the gate's answer anywhere but its own if: and needs:
@@ -524,8 +539,8 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 
 			continue
 		}
-		if direct, condition := readsGateDirectly(body, gates); direct && !statusOverride.MatchString(condition) {
-			if err := report(key, fmt.Sprintf("job %s skips on the gate, but when the gate fails it is skipped too and reports success, so a failed gate runs nothing. Write its if: as ${{ !cancelled() && %s != 'docs' }}: an empty answer is not 'docs', so the job runs", key.Value, gates[first].consult)); err != nil {
+		if direct, condition, consult := readsGateDirectly(body, gates); direct && !failedGateRuns.MatchString(condition) {
+			if err := report(key, fmt.Sprintf("job %s skips on the gate, but when the gate fails it is skipped too and reports success, so a failed gate runs nothing. Write its if: as ${{ !cancelled() && %s != 'docs' }}: an empty answer is not 'docs', so the job runs", key.Value, consult)); err != nil {
 				return true, nil, err
 			}
 
@@ -549,7 +564,7 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 			return true, found, nil
 		}
 
-		if err := report(gates[first].key, fmt.Sprintf("a docs-only change runs the gate %s alone, but the repository tracks defence pages (docs/defences/*.md) and a generated agent summary that the repository-wide defences judge, and docs/** hides them from a Go-only run: orphaned or dangling pages merge green. Give a job needs: %s and read %s in it, so it runs `go tool go-qa run -t record -t suppression -t summary -t docs -t ci` when the scope is docs", first, first, gates[first].consult)); err != nil {
+		if err := report(gates[first].key, fmt.Sprintf("a docs-only change runs the gate %s alone, but the repository tracks defence pages (docs/defences/*.md) and a generated agent summary that the repository-wide defences judge, and docs/** hides them from a Go-only run: orphaned or dangling pages merge green. Give a job needs: %s and read %s in a step's if: or script, so it runs `go tool go-qa run -t record -t suppression -t summary -t docs -t ci` when the scope is docs", first, first, gates[first].consult)); err != nil {
 			return true, nil, err
 		}
 	}

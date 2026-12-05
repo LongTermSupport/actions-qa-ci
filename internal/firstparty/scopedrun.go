@@ -173,14 +173,22 @@ func jobReadsScope(body *yaml.Node, consult string) bool {
 		if strings.Contains(compact(script), consult) {
 			return true
 		}
-		for _, name := range append(envNames(step, consult), jobVars...) {
-			if regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(script) {
-				return true
-			}
+		if names := append(envNames(step, consult), jobVars...); len(names) > 0 && usesAny(script, names) {
+			return true
 		}
 	}
 
 	return false
+}
+
+// usesAny says whether a script names one of the variables as a word.
+func usesAny(script string, names []string) bool {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = regexp.QuoteMeta(name)
+	}
+
+	return regexp.MustCompile(`\b(` + strings.Join(quoted, "|") + `)\b`).MatchString(script)
 }
 
 // envNames are the env variables of a job or step whose value holds the scope.
