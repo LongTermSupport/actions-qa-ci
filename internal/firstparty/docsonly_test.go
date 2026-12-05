@@ -437,6 +437,22 @@ func TestTheListingIsJudgedByTheCommandNotByTheLine(t *testing.T) {
 	}
 }
 
+// A push to a feature branch measured from the previous push (github.event.before) lets a
+// documentation-only commit carry an earlier red code commit of the same branch through; the
+// whole branch is measured from its merge base with the default branch.
+func TestAGateThatMeasuresABranchPushFromTheLastPushIsAFinding(t *testing.T) {
+	before := strings.Replace(greenGate, "      - id: gate\n        run:", "      - id: gate\n        env:\n          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}\n        run:", 1)
+	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: before})
+	if len(got) != 1 || got[0].Line != 9 || !strings.Contains(got[0].Message, "merge-base") {
+		t.Errorf("findings %v, want one at the gate (line 9) naming merge-base", got)
+	}
+
+	measured := strings.Replace(before, "        run: git diff", "        run: BASE=$(git merge-base origin/main HEAD) && git diff", 1)
+	if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: measured}); len(got) != 0 {
+		t.Errorf("a gate that takes the merge base: findings %v, want none", got)
+	}
+}
+
 func TestAnEchoOfTheGateCommandIsNoGate(t *testing.T) {
 	text := strings.Replace(greenGate, "git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", "echo actions-qa scope", 1)
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text})

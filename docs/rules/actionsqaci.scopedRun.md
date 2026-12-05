@@ -17,7 +17,8 @@ The named full-run triggers are the only reasons for a full run:
 | Trigger          | Fires on                                                                                                  |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
 | `release-tag`    | a push of a tag                                                                                           |
-| `release-pr`     | a pull request whose head branch is a release branch (`fullRun.releaseBranches`); a push to the default branch is never full by itself |
+| `release-pr`     | a pull request whose head branch is a release branch (`fullRun.releaseBranches`), or whose title matches `fullRun.releaseTitle` (default `^Release v?[0-9]+\.[0-9]+\.[0-9]+`, a Go regular expression); a push to the default branch is never full by itself |
+| `release-branch` | a push to a release branch (`fullRun.releaseBranches`): the release being prepared |
 | `manual`         | a run started by hand (`workflow_dispatch`)                                                               |
 | `judge-change`   | a change to what judges everything: `.github/**` (workflows and this record), the QA and lint configuration (any `qa/` directory, `.golangci.*`), the pinned tool versions (`tools.lock`), each at the root or nested, the common dependency manifests and lock files (`go.mod`, `go.sum`, `package.json`, `composer.lock`, `Cargo.lock`, `pyproject.toml`, ...), and the files `fullRun.judgePaths` adds (anything else that judges the project). A directory named `qa` anywhere counts, so a change to documentation under `docs/qa/` is a full run. A diff cannot bound the effect of these |
 | `scheduled`      | a scheduled run: the weekly safety net for drift no diff shows                                            |
@@ -25,8 +26,14 @@ The named full-run triggers are the only reasons for a full run:
 `unknown-change` is not declared. It fires whenever the gate is not told which files changed (a
 new branch, a base git cannot compare with), so a gate that cannot tell runs everything.
 
+A push is measured from the right base: a pull request from its base, a push to the default
+branch from the push before it, and a push to any other branch from its merge base with the default
+branch, so the whole branch is judged and a documentation commit cannot carry an earlier red code
+commit through. A gate that reads `github.event.before` and takes no `git merge-base` is reported
+by `actionsqaci.docsOnlyPush`.
+
 `actions-qa scope` makes the decision. It reads the changed files on standard input, one a line,
-and is told the event and refs. It prints `scope=docs|changed|full` and `full-trigger=<name>`
+and is told the event, the refs and, for a pull request, its title (`--title`). It prints `scope=docs|changed|full` and `full-trigger=<name>`
 for `$GITHUB_OUTPUT`. Documentation is what `actionsqaci.docsOnlyPush` defines it to be, and only
 the triggers the project declares fire.
 
@@ -53,7 +60,7 @@ holds it to the standard:
   (`dbf.json`, `scoped-run-publish-jobs-not-judged`).
 - **Every stated trigger can fire.** When the record's `fullRun.triggers` names its triggers,
   `manual` needs `workflow_dispatch`, `scheduled` needs `schedule`, `release-pr` needs
-  `pull_request`, and `release-tag` needs a `push` that admits tags; a trigger the workflow cannot
+  `pull_request`, `release-branch` needs `push`, and `release-tag` needs a `push` that admits tags; a trigger the workflow cannot
   fire is reported at `on:`. The default triggers are the project's, not every workflow's (another
   workflow may fire them), so a record that states none demands nothing of a workflow's `on:`.
 - **A caller needs no gate.** A workflow whose every job calls a reusable workflow (`uses:`)
@@ -78,7 +85,7 @@ The record cannot lose protection:
 - `judge-change` is always declared.
 - `scheduled` is optional. A project that leaves it out may say why in `unscheduledReason`; a
   reason that is given is held to the standard of an exception's hazard.
-- `release-pr` needs `releaseBranches`, and `releaseBranches` needs `release-pr`.
+- `release-pr` or `release-branch` needs `releaseBranches`, and `releaseBranches` needs one of them; `releaseTitle` needs `release-pr` and must be a regular expression.
 - An unknown or repeated trigger, an empty list and a pattern GitHub's filter language cannot
   read are refused.
 
@@ -114,6 +121,7 @@ jobs:
       contents: read
     outputs:
       scope: ${{ steps.gate.outputs.scope }}
+      base: ${{ steps.gate.outputs.base }}
     steps:
       - uses: actions/checkout@<sha> # vX
         with:
@@ -127,17 +135,33 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           HEAD_REF: ${{ github.head_ref }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TITLE: ${{ github.event.pull_request.title }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          # No base to compare with (a new branch, a force push, a tag, a schedule): no files,
-          # which scope reads as unknown-change and runs in full.
-          changed=""
-          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only --no-renames "$BASE" "$GITHUB_SHA")"
+          # A pull request is measured from its base. A push to the default branch from the push
+          # before it (that line is often the dev line). A push to any other branch from its merge
+          # base with the default branch: the whole branch, not the last push, so a documentation
+          # commit cannot carry a red code commit through. No base to compare with (a new branch
+          # with no merge base, a force push, a tag, a schedule): no files, which scope reads as
+          # unknown-change and runs in full.
+          base="$PR_BASE"
+          if [ "$EVENT" = push ]; then
+            if [ "$REF" = "refs/heads/$DEFAULT" ]; then
+              base="$BEFORE"
+            else
+              base="$(git merge-base "origin/$DEFAULT" "$GITHUB_SHA" 2>/dev/null || true)"
+            fi
           fi
+          changed=""
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only --no-renames "$base" "$GITHUB_SHA")"
+          fi
+          printf 'base=%s\n' "$base" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$changed" |
-            actions-qa scope --event "$EVENT" --ref "$REF" --head-ref "$HEAD_REF" >> "$GITHUB_OUTPUT"
+            actions-qa scope --event "$EVENT" --ref "$REF" --head-ref "$HEAD_REF" --title "$TITLE" >> "$GITHUB_OUTPUT"
   test:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
@@ -152,7 +176,7 @@ jobs:
           persist-credentials: false
       - env:
           SCOPE: ${{ needs.scope.outputs.scope }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ needs.scope.outputs.base }}
         run: |
           if [ "$SCOPE" = changed ]; then
             make test-changed BASE="$BASE"
