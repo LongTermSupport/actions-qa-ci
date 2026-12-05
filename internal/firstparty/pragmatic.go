@@ -374,12 +374,24 @@ func passesAnswer(job *yaml.Node, consult string) bool {
 	return false
 }
 
-// namedFromMatrix reports whether a job's name is built from its matrix, so no fixed check name
-// can stand for it when the job is skipped.
-func namedFromMatrix(job *yaml.Node) bool {
+// matrixChecks reports whether a job's check names depend on its matrix: it has strategy.matrix and
+// no name (GitHub appends the entry), or a name that reads the matrix. Skipped, it leaves one
+// check per entry Expected.
+func matrixChecks(job *yaml.Node) bool {
+	_, strategy := entry(resolve(job), "strategy")
+	if strategy == nil {
+		return false
+	}
+	if _, matrix := entry(resolve(strategy), "matrix"); matrix == nil {
+		return false
+	}
 	_, name := entry(job, "name")
+	if name == nil {
+		return true
+	}
+	name = resolve(name)
 
-	return name != nil && name.Kind == yaml.ScalarNode && strings.Contains(compact(name.Value), "matrix.")
+	return name.Kind == yaml.ScalarNode && strings.Contains(compact(name.Value), "matrix")
 }
 
 // docsGateFindings judges a workflow a docs-only change starts by its gate; the first result says
@@ -436,8 +448,12 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
 		key := jobs.Content[i]
 		body := resolve(jobs.Content[i+1])
-		if _, caller := entry(body, "uses"); skips[key.Value] && (caller != nil || namedFromMatrix(body)) {
-			if err := report(key, fmt.Sprintf("job %s skips on the gate, but a skipped job reports no check of its own: a call of a reusable workflow leaves its nested checks (%s / <inner job>) Expected, and a matrix job named from its matrix leaves one per entry. Run the job, pass the answer as an input (with: scope: ${{ %s }}) and let the workflow skip its steps", key.Value, key.Value, gates[first].consult)); err != nil {
+		if _, caller := entry(body, "uses"); skips[key.Value] && (caller != nil || matrixChecks(body)) {
+			message := fmt.Sprintf("job %s skips on the gate, but a skipped job reports no check of its own: a matrix job leaves one check per entry Expected. Run the job and skip its steps instead (step-level if: on %s), or give it a name that does not depend on the matrix", key.Value, gates[first].consult)
+			if caller != nil {
+				message = fmt.Sprintf("job %s skips on the gate, but a skipped job reports no check of its own: a call of a reusable workflow leaves its nested checks (%s / <inner job>) Expected. Run the call, pass the answer as an input (with: scope: ${{ %s }}) and let the called workflow skip its steps", key.Value, key.Value, gates[first].consult)
+			}
+			if err := report(key, message); err != nil {
 				return true, nil, err
 			}
 
