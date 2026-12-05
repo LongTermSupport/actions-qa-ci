@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-05
+
 ### Added
 
 - **The release triggers of the reference.** `fullRun.triggers` may name `release-branch`, a push to
