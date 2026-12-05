@@ -142,7 +142,8 @@ The gate must list the changed files with `git diff --name-only --no-renames`: w
 renamed file by its new name alone, so moving `main.go` to `docs/main.go` shows only `docs/main.go`,
 which is documentation, and the removal of code is judged docs-only. A gate script that lists
 files with `git diff --name-only` or `--name-status` and no `--no-renames` is reported at the
-gate job.
+gate job. Only `git diff` in the gate step's own script is read: a listing made by another step,
+by `git log`, `git show` or a variable holding the command is not seen.
 
 The `if:` is read as text and not evaluated beyond that: a condition that is true or false by other
 means (`dbf.json`, `scoped-run-expressions-not-evaluated`) is not caught.

@@ -417,6 +417,26 @@ func TestAGateThatListsChangesWithoutNoRenamesIsAFinding(t *testing.T) {
 	}
 }
 
+func TestTheListingIsJudgedByTheCommandNotByTheLine(t *testing.T) {
+	const listing = "git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\""
+	for command, wantFinding := range map[string]bool{
+		"git diff --name-only \\\n            --no-renames \"$BASE\" \"$GITHUB_SHA\"":              false,
+		"git diff --name-only \\\n            \"$BASE\" \"$GITHUB_SHA\"":                           true,
+		"# git diff --name-only\n          " + listing:                                             false,
+		"echo git diff --name-only\n          " + listing:                                          false,
+		"git diff --stat \"$BASE\" && git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\"": false,
+		"git diff --no-renames --stat \"$BASE\" && git diff --name-only \"$BASE\" \"$GITHUB_SHA\"": true,
+		"git diff-tree --name-only -r \"$GITHUB_SHA\"":                                             false,
+	} {
+		const tail = " | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"\n"
+		text := strings.Replace(greenGate, "        run: "+listing+tail, "        run: |\n          "+command+tail, 1)
+		got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text})
+		if (len(got) == 1 && strings.Contains(got[0].Message, "--no-renames")) != wantFinding || len(got) > 1 {
+			t.Errorf("%q: findings %v, want finding = %v", command, got, wantFinding)
+		}
+	}
+}
+
 func TestAnEchoOfTheGateCommandIsNoGate(t *testing.T) {
 	text := strings.Replace(greenGate, "git diff --name-only --no-renames \"$BASE\" \"$GITHUB_SHA\" | actions-qa scope --event \"$EVENT\" >> \"$GITHUB_OUTPUT\"", "echo actions-qa scope", 1)
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text})

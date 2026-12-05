@@ -137,7 +137,6 @@ func TestParseReadsTheEntriesOfEveryIndexVersion(t *testing.T) {
 
 	for _, version := range []uint32{2, 3, 4} {
 		got, err := gitindex.Parse(buildIndex(version, entries))
-
 		if err != nil {
 			t.Errorf("version %d: %v", version, err)
 
