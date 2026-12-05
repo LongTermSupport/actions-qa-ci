@@ -19,6 +19,16 @@ const ScopedRun = finding.ToolPrefix + ".scopedRun"
 // condition decides, by hand, when more runs: a full-run trigger outside the named set.
 var eventCondition = regexp.MustCompile(`github\.(event_name|ref|ref_name|ref_type|head_ref|base_ref|event\.)`)
 
+// eventGuard matches the expressions that read the event but name no full-run trigger: the draft
+// state of a pull request and where its branch lives. They are removed before eventCondition is
+// matched, so every other read of github.event stays a finding.
+var eventGuard = regexp.MustCompile(`github\.event\.pull_request\.(draft|head\.repo\.(fork|full_name))\b`)
+
+// decidesByEvent says whether a condition reads what started the run beyond the allowed guards.
+func decidesByEvent(condition string) bool {
+	return eventCondition.MatchString(eventGuard.ReplaceAllString(condition, ""))
+}
+
 // triggerEvents names, for each trigger, the event of on: it needs to fire at all.
 var triggerEvents = map[string]string{
 	record.TriggerManual:     "workflow_dispatch",
@@ -51,7 +61,7 @@ func CheckScopedRun(known func(id string) bool) func(file string) ([]finding.Fin
 		gates := docsGates(jobs)
 		pr, checksPullRequests := on["pull_request"]
 		if len(gates) == 0 {
-			if !checksPullRequests {
+			if !checksPullRequests || onlyCallsReusableWorkflows(jobs) {
 				return nil, nil
 			}
 			message := fmt.Sprintf("this workflow checks pull requests and has no scope gate, so it runs the same work for every change. Give it a first job that runs actions-qa scope and exports its answer, every other job skipping on scope docs and reading it to choose its work, as `actions-qa rule-doc %s` shows", ScopedRun)
@@ -160,7 +170,7 @@ func mentions(node *yaml.Node, text string) bool {
 func conditionFindings(jobs *yaml.Node, gates map[string]docsGate, report func(int, int, string) error) error {
 	check := func(owner *yaml.Node, what string) error {
 		key, condition := entry(owner, "if")
-		if key == nil || condition == nil || condition.Kind != yaml.ScalarNode || !eventCondition.MatchString(condition.Value) {
+		if key == nil || condition == nil || condition.Kind != yaml.ScalarNode || !decidesByEvent(condition.Value) {
 			return nil
 		}
 
@@ -212,7 +222,11 @@ func reachFindings(top *yaml.Node, on map[string]trigger, f record.FullRun, repo
 		return nil
 	}
 	var missing []string
-	for _, name := range f.EffectiveTriggers() {
+	stated, ok := f.StatedTriggers()
+	if !ok {
+		return nil
+	}
+	for _, name := range stated {
 		event, needs := triggerEvents[name]
 		if !needs {
 			continue
@@ -226,7 +240,22 @@ func reachFindings(top *yaml.Node, on map[string]trigger, f record.FullRun, repo
 		return nil
 	}
 
-	return report(key.Line, key.Column, fmt.Sprintf("the project declares full-run triggers this workflow cannot fire: %s. Add the event (push with tags for release-tag), or, if the project does not use the trigger, leave it out of fullRun.triggers in %s (scheduled with an unscheduledReason)", strings.Join(missing, ", "), record.Path))
+	return report(key.Line, key.Column, fmt.Sprintf("the project declares full-run triggers this workflow cannot fire: %s. Add the event (push with tags for release-tag), or, if the project does not use the trigger, leave it out of fullRun.triggers in %s", strings.Join(missing, ", "), record.Path))
+}
+
+// onlyCallsReusableWorkflows says whether every job calls a reusable workflow (job-level uses:),
+// which carries its own scope job, so the workflow needs no gate of its own.
+func onlyCallsReusableWorkflows(jobs *yaml.Node) bool {
+	if len(jobs.Content) == 0 {
+		return false
+	}
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		if _, uses := entry(resolve(jobs.Content[i+1]), "uses"); uses == nil {
+			return false
+		}
+	}
+
+	return true
 }
 
 // admitsTags says whether a push trigger starts the workflow for a tag.

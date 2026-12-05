@@ -42,13 +42,20 @@ holds it to the standard:
   would then run the full suite.
 - **No condition outside the named set.** An `if:` of a QA job (one whose `needs` names the
   gate) or of one of its steps that reads what started the run (`github.event_name`,
-  `github.ref`, `github.ref_name`, `github.ref_type`, `github.head_ref`, `github.base_ref`,
-  `github.event.*`) decides by itself when more runs, and is reported. A job that does not need
+  `github.ref`, `github.ref_name`, `github.ref_type`, `github.head_ref`, `github.base_ref`, or any
+  `github.event.*` field) decides by itself when more runs, and is reported. Two guards name no
+  full-run trigger and are allowed: the draft state (`github.event.pull_request.draft`) and where
+  the branch lives (`github.event.pull_request.head.repo.fork`, `.full_name`). A job that does not need
   the gate, such as a publish job that needs the QA jobs and runs on a tag, is not judged
   (`dbf.json`, `scoped-run-publish-jobs-not-judged`).
-- **Every declared trigger can fire.** `manual` needs `workflow_dispatch`, `scheduled` needs
-  `schedule`, `release-pr` needs `pull_request`, and `release-tag` needs a `push` that admits
-  tags. A trigger the workflow cannot fire is reported at `on:`.
+- **Every stated trigger can fire.** When the record's `fullRun.triggers` names its triggers,
+  `manual` needs `workflow_dispatch`, `scheduled` needs `schedule`, `release-pr` needs
+  `pull_request`, and `release-tag` needs a `push` that admits tags; a trigger the workflow cannot
+  fire is reported at `on:`. The default triggers are the project's, not every workflow's (another
+  workflow may fire them), so a record that states none demands nothing of a workflow's `on:`.
+- **A caller needs no gate.** A workflow whose every job calls a reusable workflow (`uses:`)
+  has its scope job inside the called workflow and is not asked for one. A workflow that
+  mixes calls with jobs of its own is.
 
 That every other job skips documentation is `actionsqaci.docsOnlyPush`'s to report.
 
@@ -66,8 +73,8 @@ fullRun:
 The record cannot lose protection:
 
 - `judge-change` is always declared.
-- A project that leaves out `scheduled` states why in `unscheduledReason`. The reason is held to
-  the standard of an exception's hazard.
+- `scheduled` is optional. A project that leaves it out may say why in `unscheduledReason`; a
+  reason that is given is held to the standard of an exception's hazard.
 - `release-pr` needs `releaseBranches`, and `releaseBranches` needs `release-pr`.
 - An unknown or repeated trigger, an empty list and a pattern GitHub's filter language cannot
   read are refused.
@@ -169,4 +176,7 @@ and is exempt from `actionsqaci.docsOnlyPush` under `docsOnly.exempt`.
 First-party. The check reads `if:` conditions and job outputs as text, not by evaluating them
 (`dbf.json`, `scoped-run-expressions-not-evaluated`), and cannot see whether a scoped run
 actually does less than a full one. It judges the conditions of QA jobs only, the jobs that need
-the gate (`scoped-run-publish-jobs-not-judged`).
+the gate (`scoped-run-publish-jobs-not-judged`). It judges one workflow at a time, so it cannot
+see that the project's default triggers (a tag, a manual run, a schedule) are fired by no
+workflow at all; a project that wants that held states its `fullRun.triggers`, which each gated
+workflow must then be able to fire.

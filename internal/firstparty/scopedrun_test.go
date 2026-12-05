@@ -112,20 +112,60 @@ func TestOnlyAJobThatNeedsTheScopeGateIsHeldToTheNamedTriggers(t *testing.T) {
 	}
 }
 
-func TestADeclaredTriggerTheWorkflowCannotFireIsAFinding(t *testing.T) {
+const statedTriggers = "version: 1\nfullRun:\n  triggers: [release-tag, manual, judge-change, scheduled]\n"
+
+func TestAStatedTriggerTheWorkflowCannotFireIsAFinding(t *testing.T) {
 	noSchedule := strings.Replace(greenScoped, "  schedule:\n    - cron: \"17 3 * * 1\"\n", "", 1)
-	got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: noSchedule})
+	got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: noSchedule, record.Path: statedTriggers})
 	if len(got) != 1 || got[0].Line != 1 || !strings.Contains(got[0].Message, "scheduled") || !strings.Contains(got[0].Message, "schedule") {
 		t.Errorf("findings %v, want one at on: (line 1) naming the scheduled trigger", got)
 	}
 
 	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: noSchedule, record.Path: unscheduled}); len(got) != 0 {
-		t.Errorf("with scheduled left out of the record, and why: %v, want none", got)
+		t.Errorf("with scheduled left out of the record: %v, want none", got)
 	}
 
 	noTags := strings.Replace(greenScoped, "    tags: ['v*']\n", "", 1)
-	got = runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: noTags})
+	got = runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: noTags, record.Path: statedTriggers})
 	if len(got) != 1 || !strings.Contains(got[0].Message, "release-tag") {
-		t.Errorf("a push to main alone with release-tag declared: %v, want one naming release-tag", got)
+		t.Errorf("a push to main alone with release-tag stated: %v, want one naming release-tag", got)
+	}
+}
+
+// The default triggers are the project's, not every workflow's: a plain push and pull_request
+// workflow need not fire a tag, a manual run or a schedule that another workflow fires.
+func TestTheDefaultTriggersAreNotDemandedOfEveryWorkflow(t *testing.T) {
+	plain := strings.Replace(strings.Replace(greenScoped, "    tags: ['v*']\n", "", 1), "  workflow_dispatch:\n  schedule:\n    - cron: \"17 3 * * 1\"\n", "", 1)
+	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: plain}); len(got) != 0 {
+		t.Errorf("a plain push and pull_request workflow with the default record: %v, want none", got)
+	}
+}
+
+// A caller of reusable workflows has its scope job inside them.
+func TestAWorkflowThatOnlyCallsReusableWorkflowsNeedsNoGate(t *testing.T) {
+	caller := "on:\n  pull_request:\njobs:\n  go-qa:\n    uses: example/repo/.github/workflows/reusable-go-qa.yml@0123456789abcdef0123456789abcdef01234567\n  safety:\n    uses: example/repo/.github/workflows/reusable-public-safety.yml@0123456789abcdef0123456789abcdef01234567\n"
+	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: caller}); len(got) != 0 {
+		t.Errorf("a workflow of reusable calls: %v, want none", got)
+	}
+
+	mixed := caller + "  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make lint\n"
+	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: mixed}); len(got) != 1 {
+		t.Errorf("calls beside a job of its own: %v, want the missing-gate finding", got)
+	}
+}
+
+// Only a condition that names a full-run trigger is outside the named set: a guard on the pull
+// request's origin or draft state is not.
+func TestAnEventConditionThatIsNoFullRunTriggerIsNotAFinding(t *testing.T) {
+	guarded := strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs'\n", "    if: needs.scope.outputs.scope != 'docs' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.fork == false\n", 1)
+	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: guarded}); len(got) != 0 {
+		t.Errorf("draft and fork guards: %v, want none", got)
+	}
+
+	for _, condition := range []string{"github.event.schedule == '17 3 * * 1'", "github.event.inputs.full == 'true'", "github.event.pull_request.head.ref == 'release'", "github.event.release.prerelease == false", "github.event.workflow_run.conclusion == 'success'", "github.event.before != ''", "github.event.pull_request.draft == false && github.event.action == 'labeled'"} {
+		text := strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs'\n", "    if: needs.scope.outputs.scope != 'docs' && "+condition+"\n", 1)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text}); len(got) != 1 {
+			t.Errorf("%s: %v, want one finding: it names a full-run trigger", condition, got)
+		}
 	}
 }
