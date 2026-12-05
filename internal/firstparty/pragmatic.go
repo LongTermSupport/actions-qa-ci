@@ -479,6 +479,92 @@ func matrixChecks(job *yaml.Node) bool {
 // job output, and every other job skips on it (skipsOnGate). A skipped job reports success, so
 // the run meets a required check without running anything.
 func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, error) {
+	gated, found, err := docsGateJudgement(top, file)
+	if !gated || err != nil {
+		return gated, found, err
+	}
+	blind, err := renameFindings(top, file)
+	if err != nil {
+		return true, nil, err
+	}
+	found = append(found, blind...)
+	finding.Sort(found)
+
+	return true, found, nil
+}
+
+// listsChanges matches a git diff command that lists file names.
+var (
+	gitDiff     = regexp.MustCompile(`\bgit\b.*(^|\s)diff(\s|$)`)
+	listsNames  = regexp.MustCompile(`--name-(only|status)\b`)
+	commandJoin = regexp.MustCompile(`\\\n`)
+	commandSep  = regexp.MustCompile(`\|\||&&|[|;&]`)
+)
+
+// blindListing says whether a script lists the changed files with a git diff that has no
+// --no-renames: a line continuation is joined first, a comment or an echo is no command, and each
+// command of a pipeline or list is judged alone.
+func blindListing(script string) bool {
+	for _, line := range strings.Split(commandJoin.ReplaceAllString(script, " "), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "echo ") || strings.HasPrefix(trimmed, "printf ") {
+			continue
+		}
+		for _, command := range commandSep.Split(trimmed, -1) {
+			if gitDiff.MatchString(command) && listsNames.MatchString(command) && !strings.Contains(command, "--no-renames") {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// renameFindings reports a gate whose script lists the changed files without --no-renames: git then
+// lists a renamed file by its new name alone, so moving main.go to docs/main.go shows only
+// docs/main.go, which counts as documentation, and the removal of code is judged docs-only. One
+// finding for each gate job.
+func renameFindings(top *yaml.Node, file string) ([]finding.Finding, error) {
+	_, jobs := entry(top, "jobs")
+	if jobs == nil || jobs.Kind != yaml.MappingNode {
+		return nil, nil
+	}
+	var found []finding.Finding
+	for id, gate := range docsGates(jobs) {
+		_, steps := entry(resolve(jobsBody(jobs, id)), "steps")
+		if steps == nil || steps.Kind != yaml.SequenceNode {
+			continue
+		}
+		for _, step := range steps.Content {
+			_, run := entry(step, "run")
+			if run == nil || run.Kind != yaml.ScalarNode || !blindListing(run.Value) {
+				continue
+			}
+			f, err := newFinding(DocsOnlyPush, file, gate.key.Line, gate.key.Column, fmt.Sprintf("job %s lists the changed files without --no-renames: git then lists a renamed file by its new name alone, so moving main.go to docs/main.go shows only docs/main.go (documentation) and the removal of code is judged docs-only. Write git diff --name-only --no-renames, which lists both sides of a rename", id))
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, f)
+
+			break
+		}
+	}
+
+	return found, nil
+}
+
+// jobsBody is the body of the job with the id.
+func jobsBody(jobs *yaml.Node, id string) *yaml.Node {
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		if jobs.Content[i].Value == id {
+			return jobs.Content[i+1]
+		}
+	}
+
+	return nil
+}
+
+func docsGateJudgement(top *yaml.Node, file string) (bool, []finding.Finding, error) {
 	_, jobs := entry(top, "jobs")
 	if jobs == nil || jobs.Kind != yaml.MappingNode {
 		return false, nil, nil

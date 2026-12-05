@@ -57,7 +57,6 @@ func TestResolveFindsTheTrackedYamlFilesThePatternsNameAndSaysWhichKindEachIs(t 
 	root := project(t, files...)
 
 	got, err := scope.Resolve(root, tracked(files...), patterns("templates/**"))
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +76,6 @@ func TestResolveSaysWhichPatternsNamedNothing(t *testing.T) {
 	root := project(t, files...)
 
 	got, err := scope.Resolve(root, tracked(files...), patterns("templates/**", "docs/**", "missing/**"))
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +89,6 @@ func TestResolveLeavesTheDefaultSetToDiscovery(t *testing.T) {
 	root := project(t, files...)
 
 	got, err := scope.Resolve(root, tracked(files...), patterns("**", ".github/**"))
-
 	if err != nil {
 		t.Fatal(err)
 	}

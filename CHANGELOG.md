@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- `actionsqaci.docsOnlyPush` reports a scope gate that lists the changed files with `git diff
+  --name-only` or `--name-status` and no `--no-renames`. Without it a rename of `main.go` to
+  `docs/main.go` lists only `docs/main.go`, which counts as documentation, so the removal of code was
+  judged docs-only. The examples (the `scopedRun` page, the README) and this repository's own CI
+  gate now pass `--no-renames`.
+
 - `actionsqaci.docsOnlyPush` and `actionsqaci.scopedRun` read the scope gate by what it does, not by
   words. A job's skip condition must skip documentation (`!= 'docs'`, or `== 'changed'` or
   `'full'`): `== 'docs'`, a bare answer and `... || true` are reported. A job that skips on the gate

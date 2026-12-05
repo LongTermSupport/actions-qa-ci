@@ -30,7 +30,7 @@ jobs:
       scope: ${{ steps.gate.outputs.scope }}
     steps:
       - id: gate
-        run: git diff --name-only HEAD~1 | actions-qa scope --event pull_request >> "$GITHUB_OUTPUT"
+        run: git diff --name-only --no-renames HEAD~1 | actions-qa scope --event pull_request >> "$GITHUB_OUTPUT"
   build:
     name: CI
     needs: scope
