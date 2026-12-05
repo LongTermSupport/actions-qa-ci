@@ -321,8 +321,8 @@ func gateOutput(job, step *yaml.Node, jobID string) string {
 // skipsOnGate is the set of jobs a docs-only change skips: each that needs a gate and whose if:
 // reads its answer, and each that needs a job that skips and does not override the skip with
 // always() or cancelled(). The second result is the set of gates whose answer some job reads.
-func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, map[string]bool) {
-	skips, consulted := map[string]bool{}, map[string]bool{}
+func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, map[string]bool, map[string]bool) {
+	skips, consulted, handled := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for changed := true; changed; {
 		changed = false
 		for i := 0; i+1 < len(jobs.Content); i += 2 {
@@ -337,6 +337,11 @@ func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, m
 			needs, needing := list(body, "needs")
 			for _, need := range needs {
 				gate, isGate := gates[need]
+				if _, caller := entry(body, "uses"); isGate && needing && caller != nil && !strings.Contains(compact(condition), gate.consult) && passesAnswer(body, gate.consult) {
+					consulted[need], handled[id] = true, true
+
+					continue
+				}
 				reads := needing && isGate && strings.Contains(compact(condition), gate.consult)
 				if reads {
 					consulted[need] = true
@@ -350,7 +355,43 @@ func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, m
 		}
 	}
 
-	return skips, consulted
+	return skips, consulted, handled
+}
+
+// passesAnswer reports whether a job's with: inputs carry the gate's answer, so the workflow it
+// calls decides for itself what a docs-only change skips.
+func passesAnswer(job *yaml.Node, consult string) bool {
+	_, with := entry(job, "with")
+	if with == nil || with.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 1; i < len(with.Content); i += 2 {
+		if value := resolve(with.Content[i]); value.Kind == yaml.ScalarNode && strings.Contains(compact(value.Value), consult) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// matrixChecks reports whether a job's check names depend on its matrix: it has strategy.matrix and
+// no name (GitHub appends the entry), or a name that reads the matrix. Skipped, it leaves one
+// check per entry Expected.
+func matrixChecks(job *yaml.Node) bool {
+	_, strategy := entry(resolve(job), "strategy")
+	if strategy == nil {
+		return false
+	}
+	if _, matrix := entry(resolve(strategy), "matrix"); matrix == nil {
+		return false
+	}
+	_, name := entry(job, "name")
+	if name == nil {
+		return true
+	}
+	name = resolve(name)
+
+	return name.Kind == yaml.ScalarNode && strings.Contains(compact(name.Value), "matrix")
 }
 
 // docsGateFindings judges a workflow a docs-only change starts by its gate; the first result says
@@ -392,7 +433,7 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 		return true, found, nil
 	}
 
-	skips, consulted := skipsOnGate(jobs, gates)
+	skips, consulted, handled := skipsOnGate(jobs, gates)
 	first := ""
 	for id, gate := range gates {
 		if first == "" || id < first {
@@ -406,7 +447,19 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 	}
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
 		key := jobs.Content[i]
-		if _, isGate := gates[key.Value]; isGate || skips[key.Value] {
+		body := resolve(jobs.Content[i+1])
+		if _, caller := entry(body, "uses"); skips[key.Value] && (caller != nil || matrixChecks(body)) {
+			message := fmt.Sprintf("job %s skips on the gate, but a skipped job reports no check of its own: a matrix job leaves one check per entry Expected. Run the job and skip its steps instead (step-level if: on %s), or give it a name that does not depend on the matrix", key.Value, gates[first].consult)
+			if caller != nil {
+				message = fmt.Sprintf("job %s skips on the gate, but a skipped job reports no check of its own: a call of a reusable workflow leaves its nested checks (%s / <inner job>) Expected. Run the call, pass the answer as an input (with: scope: ${{ %s }}) and let the called workflow skip its steps", key.Value, key.Value, gates[first].consult)
+			}
+			if err := report(key, message); err != nil {
+				return true, nil, err
+			}
+
+			continue
+		}
+		if _, isGate := gates[key.Value]; isGate || skips[key.Value] || handled[key.Value] {
 			continue
 		}
 		if err := report(key, fmt.Sprintf("job %s runs for a docs-only change: it does not skip on the gate. Give it needs: %s and if: %s != 'docs', or make it need a job that does and leave the skip alone (no always() or cancelled())", key.Value, first, gates[first].consult)); err != nil {

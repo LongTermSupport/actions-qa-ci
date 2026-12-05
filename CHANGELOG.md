@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.docsOnlyPush` reports a job that calls a reusable workflow (`uses:`), or a matrix job
+  (unnamed, or named from its matrix), when it skips on the scope gate: a skipped caller reports no check of its own,
+  so its nested required checks stay Expected and a docs-only change cannot merge. The job must run,
+  pass the answer as an input (`with:`) and let the called workflow skip its steps; a caller that does
+  is accepted without an `if:` of its own.
+
 ### Added
 
 - The project record's `docsOnly.inputs` and `docsOnly.exempt` lists for

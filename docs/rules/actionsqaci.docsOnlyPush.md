@@ -95,8 +95,12 @@ checks: a commit with no run never reports them, so a docs-only commit could nev
 workflow starts on every push and skips its work instead. Its first job, the scope gate, runs
 `actions-qa scope`, which prints `scope=docs` when every changed file is documentation by this
 rule's own definition (below), and the job exports the answer. Every other job needs the gate and
-skips on `docs`, or needs a job that does. GitHub reports a skipped job as successful, so a
-docs-only change passes in the seconds the gate takes. The gate, the complete example workflow and
+skips on `docs`, or needs a job that does (a reusable-workflow call is the exception, below). GitHub reports a skipped job as successful, so a
+docs-only change passes in the seconds the gate takes. Two kinds of job must not skip, because a
+skipped job reports no check of its own: a call of a reusable workflow (`uses:` on the job) leaves
+every nested check `<job> / <inner job>` Expected, and a matrix job whose `name:` is built from
+the matrix (or no name at all) leaves one per entry. The rule checks that the answer reaches `with:`, not that the called workflow reads it. Run such a job, pass the answer as an input
+(`with: scope: ${{ needs.<gate>.outputs.scope }}`) and let the called workflow skip its steps. The gate, the complete example workflow and
 the standard for when the full suite runs are on the page of `actionsqaci.scopedRun`.
 
 A file is documentation to `actions-qa scope` when the `paths` filter
