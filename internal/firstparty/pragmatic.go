@@ -493,7 +493,8 @@ func docsGateFindings(top *yaml.Node, file string) (bool, []finding.Finding, err
 	return true, found, nil
 }
 
-// listsChanges matches a git diff command that lists file names.
+// The patterns blindListing reads a script with: a git diff command, the flags that make it list
+// names, a line continuation, and the separators between commands.
 var (
 	gitDiff     = regexp.MustCompile(`\bgit\b.*(^|\s)diff(\s|$)`)
 	listsNames  = regexp.MustCompile(`--name-(only|status)\b`)
@@ -551,7 +552,7 @@ func renameFindings(top *yaml.Node, file string) ([]finding.Finding, error) {
 			blind = blind || blindListing(run.Value)
 			_, stepEnv := entry(step, "env")
 			reads := mentions(run, "github.event.before") || (stepEnv != nil && mentions(stepEnv, "github.event.before")) || (jobEnv != nil && mentions(jobEnv, "github.event.before"))
-			lastPush = lastPush || (reads && !strings.Contains(run.Value, "merge-base"))
+			lastPush = lastPush || (reads && !takesMergeBase(run.Value))
 		}
 		if blind {
 			f, err := newFinding(DocsOnlyPush, file, gate.key.Line, gate.key.Column, fmt.Sprintf("job %s lists the changed files without --no-renames: git then lists a renamed file by its new name alone, so moving main.go to docs/main.go shows only docs/main.go (documentation) and the removal of code is judged docs-only. Write git diff --name-only --no-renames, which lists both sides of a rename", id))
@@ -572,6 +573,17 @@ func renameFindings(top *yaml.Node, file string) ([]finding.Finding, error) {
 	return found, nil
 }
 
+// takesMergeBase says whether a script runs git merge-base: a comment that names it does not.
+func takesMergeBase(script string) bool {
+	for _, line := range strings.Split(script, "\n") {
+		if trimmed := strings.TrimSpace(line); !strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "merge-base") {
+			return true
+		}
+	}
+
+	return false
+}
+
 // jobsBody is the body of the job with the id.
 func jobsBody(jobs *yaml.Node, id string) *yaml.Node {
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
@@ -583,6 +595,8 @@ func jobsBody(jobs *yaml.Node, id string) *yaml.Node {
 	return nil
 }
 
+// docsGateJudgement judges the jobs of a gated workflow against the gate: its answer is a job
+// output, some job reads it, and every other job skips on it or handles it itself.
 func docsGateJudgement(top *yaml.Node, file string) (bool, []finding.Finding, error) {
 	_, jobs := entry(top, "jobs")
 	if jobs == nil || jobs.Kind != yaml.MappingNode {

@@ -447,6 +447,11 @@ func TestAGateThatMeasuresABranchPushFromTheLastPushIsAFinding(t *testing.T) {
 		t.Errorf("findings %v, want one at the gate (line 9) naming merge-base", got)
 	}
 
+	commented := strings.Replace(before, "        run: git diff", "        run: |\n          # a merge-base is the better base\n          git diff", 1)
+	if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: commented}); len(got) != 1 {
+		t.Errorf("a comment that names merge-base: findings %v, want the finding", got)
+	}
+
 	measured := strings.Replace(before, "        run: git diff", "        run: BASE=$(git merge-base origin/main HEAD) && git diff", 1)
 	if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: measured}); len(got) != 0 {
 		t.Errorf("a gate that takes the merge base: findings %v, want none", got)
