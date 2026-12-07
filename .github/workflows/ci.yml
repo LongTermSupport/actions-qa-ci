@@ -86,12 +86,22 @@ jobs:
           printf '%s\n' "$changed" |
             go run ./cmd/actions-qa scope --event "$EVENT" --ref "$REF" --head-ref "$HEAD_REF" --title "$TITLE" | tee -a "$GITHUB_OUTPUT"
 
-  CI:
-    name: CI
+  # Every check job runs on amd64 and arm64: a release ships both bundles, and the gate proves
+  # each on its own architecture (arm64_test.go fails a pull_request job that drops one). A
+  # skipped matrix job reports no check per entry, so the check a merge waits on is the CI job
+  # below, which always runs and judges these.
+  checks:
+    name: Checks (${{ matrix.runner }})
     needs: scope
     # A failed gate leaves the scope empty, which is not docs, so the job runs in full.
     if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -126,8 +136,10 @@ jobs:
 
       # The release path, proven for a trial version on a full run: both bundles, checksums.txt
       # and install.sh as the release workflow builds them, then the action at this commit
-      # installing the amd64 bundle and checking this repository with the installed program. A
-      # change to the release path is judge-change (.github/actions-qa-ci.yml), so it runs here.
+      # installing the runner's own bundle (amd64 or arm64) and checking this repository with the
+      # installed program. install.sh refuses a bundle that is not the machine's, so a wrong pick
+      # fails. A change to the release path is judge-change (.github/actions-qa-ci.yml), so it
+      # runs here.
       - name: Build the release assets for a trial version
         if: needs.scope.outputs.scope != 'changed'
         run: sh scripts/build-release.sh 0.0.0 "$RUNNER_TEMP/trial-release"
@@ -136,7 +148,7 @@ jobs:
         if: needs.scope.outputs.scope != 'changed'
         uses: ./
         env:
-          ACTIONS_QA_CI_BUNDLE: ${{ runner.temp }}/trial-release/actions-qa-ci_0.0.0_linux_amd64.tar.gz
+          ACTIONS_QA_CI_BUNDLE: ${{ runner.temp }}/trial-release/actions-qa-ci_0.0.0_linux_${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
           ACTIONS_QA_CI_INSTALL_SCRIPT: ${{ runner.temp }}/trial-release/install.sh
         with:
           version: 0.0.0
@@ -146,10 +158,16 @@ jobs:
   # crash or a run with no verdict on code this repository has never seen fails the change. A
   # finding does not: that repository's workflows are not this one's to fix.
   php-qa-ci:
-    name: Dogfood php-qa-ci
+    name: Dogfood php-qa-ci (${{ matrix.runner }})
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -190,3 +208,52 @@ jobs:
           if [ "$status" -gt 1 ]; then
             exit "$status"
           fi
+
+  # The check a merge waits on. It runs always, a cancelled run included, so it reports under its
+  # own name whatever happened, and it needs every other job (arm64_test.go fails one it does not).
+  # It passes only when the scope gate succeeded and every other job passed on both
+  # architectures, or was skipped because the change is documentation alone. A failed gate still
+  # runs the checks in full, but the run is red: the gate is this program's own scope command.
+  CI:
+    name: CI
+    needs: [scope, checks, php-qa-ci]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Judge every job this one needs
+        env:
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          results="$(jq -r 'to_entries[] | "\(.key)=\(.value.result)"' <<< "$NEEDS")"
+          if [ -z "$results" ]; then
+            echo "::error title=CI::the judge needs no job, so it judges nothing"
+            exit 1
+          fi
+          failed=0
+          while IFS='=' read -r job result; do
+            case "$job=$result" in
+              scope=success | *=success) ;;
+              scope=*)
+                echo "::error title=CI::the scope gate ended $result"
+                failed=1
+                ;;
+              *=skipped)
+                if [ "$SCOPE" != docs ]; then
+                  echo "::error title=CI::$job was skipped, but the scope is '$SCOPE', not docs"
+                  failed=1
+                fi
+                ;;
+              *)
+                echo "::error title=CI::$job ended $result"
+                failed=1
+                ;;
+            esac
+          done <<< "$results"
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+          echo "the scope gate succeeded ('$SCOPE'), and every check job passed on amd64 and arm64 or was skipped for documentation"
