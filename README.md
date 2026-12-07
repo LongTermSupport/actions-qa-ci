@@ -28,9 +28,10 @@ sha256 written into it before anything runs:
 
 The action runs on Linux amd64 and Linux arm64 runners (`ubuntu-24.04`, `ubuntu-24.04-arm`, or a
 self-hosted runner of either): the release's `install.sh` picks the bundle that matches the
-machine. This repository's CI runs every check job on both architectures and installs the trial
-release's bundle on each, and a test (`arm64_test.go`) fails if a job that gates a pull request
-stops running on one of them, unless it is named as exempt with a reason.
+machine. This repository's CI runs every check job on both architectures and, on a full run,
+installs the trial release's bundle for each runner's own architecture. A test (`arm64_test.go`)
+fails if a job that gates a pull request does not list both runners in its matrix, unless it is
+named as exempt with a reason.
 
 The inputs are `version` (empty: the release the `VERSION` file names) and `args` (default
 `check --format github`, split on whitespace). Setting `ACTIONS_QA_CI_BUNDLE` and

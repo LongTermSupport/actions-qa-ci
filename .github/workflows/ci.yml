@@ -87,9 +87,11 @@ jobs:
             go run ./cmd/actions-qa scope --event "$EVENT" --ref "$REF" --head-ref "$HEAD_REF" --title "$TITLE" | tee -a "$GITHUB_OUTPUT"
 
   # Every check job runs on amd64 and arm64: a release ships both bundles, and the gate proves
-  # each on its own architecture (arm64_test.go fails a pull_request job that drops one).
-  CI:
-    name: CI (${{ matrix.runner }})
+  # each on its own architecture (arm64_test.go fails a pull_request job that drops one). A
+  # skipped matrix job reports no check per entry, so the check a merge waits on is the CI job
+  # below, which always runs and judges these.
+  checks:
+    name: Checks (${{ matrix.runner }})
     needs: scope
     # A failed gate leaves the scope empty, which is not docs, so the job runs in full.
     if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
@@ -206,3 +208,38 @@ jobs:
           if [ "$status" -gt 1 ]; then
             exit "$status"
           fi
+
+  # The check a merge waits on. It always runs, so it reports under its own name whatever the
+  # scope, and it passes only when every check job passed on both architectures, or was skipped
+  # because the change is documentation alone.
+  CI:
+    name: CI
+    needs: [scope, checks, php-qa-ci]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Judge the check jobs
+        env:
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          CHECKS: ${{ needs.checks.result }}
+          DOGFOOD: ${{ needs.php-qa-ci.result }}
+        run: |
+          set -euo pipefail
+          for result in "checks=$CHECKS" "php-qa-ci=$DOGFOOD"; do
+            case "${result#*=}" in
+              success) ;;
+              skipped)
+                if [ "$SCOPE" != docs ]; then
+                  echo "::error title=CI::${result%%=*} was skipped, but the scope is '$SCOPE', not docs"
+                  exit 1
+                fi
+                ;;
+              *)
+                echo "::error title=CI::${result%%=*} ended ${result#*=}"
+                exit 1
+                ;;
+            esac
+          done
+          echo "every check job passed on amd64 and arm64, or was skipped for documentation (scope '$SCOPE')"

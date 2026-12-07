@@ -10,58 +10,56 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// The arm64 runner every check job runs on beside amd64. A release ships an arm64 bundle, and
-// much of what runs it is arm64, so the gate a change merges on proves the program there too.
+// The runners every check job runs on. A release ships an arm64 bundle beside the amd64 one, and
+// much of what runs it is arm64, so the gate a change merges on proves the program on both.
 const (
 	amd64Runner = "ubuntu-24.04"
 	arm64Runner = "ubuntu-24.04-arm"
 )
 
+// trialBundleArch is how the trial release names the bundle of the runner it runs on.
+const trialBundleArch = "_linux_${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz"
+
 // archExempt names the jobs of a pull_request workflow that run on one architecture only, each
 // with its reason. A job is exempt by being written here, never by being left out of a matrix.
 var archExempt = map[string]string{
 	"ci.yml/scope": "decides only which jobs run; its answer reads the diff and is the same on every architecture",
-}
-
-type ciWorkflow struct {
-	On   yaml.Node        `yaml:"on"`
-	Jobs map[string]ciJob `yaml:"jobs"`
+	"ci.yml/CI":    "runs no check itself; it judges the results of the check jobs, which run on both",
 }
 
 type ciJob struct {
 	RunsOn   yaml.Node `yaml:"runs-on"`
 	Strategy struct {
-		Matrix map[string]yaml.Node `yaml:"matrix"`
+		Matrix yaml.Node `yaml:"matrix"`
 	} `yaml:"strategy"`
 	Steps []struct {
-		Uses string            `yaml:"uses"`
-		Env  map[string]string `yaml:"env"`
+		Uses string    `yaml:"uses"`
+		Env  yaml.Node `yaml:"env"`
 	} `yaml:"steps"`
 }
 
 // Every job of a workflow that gates a pull request runs on amd64 and on arm64, from a matrix
 // over the runner, so the merge gate cannot go green on one architecture alone.
 func TestEveryPullRequestJobRunsOnArm64AndAmd64(t *testing.T) {
-	workflows := pullRequestWorkflows(t)
-	if len(workflows) == 0 {
-		t.Fatal("no workflow is triggered on pull_request, so nothing gates a change")
-	}
+	jobs := pullRequestJobs(t)
 	used := map[string]bool{}
-	for name, workflow := range workflows {
-		for id, job := range workflow.Jobs {
-			key := name + "/" + id
-			if _, exempt := archExempt[key]; exempt {
-				used[key] = true
+	checked := 0
+	for key, job := range jobs {
+		if _, exempt := archExempt[key]; exempt {
+			used[key] = true
 
-				continue
-			}
-			runners := matrixRunners(t, key, job)
-			for _, want := range []string{amd64Runner, arm64Runner} {
-				if !slices.Contains(runners, want) {
-					t.Errorf("%s does not run on %s (its runners: %v); run it from a matrix over both, or exempt it in archExempt with a reason", key, want, runners)
-				}
+			continue
+		}
+		checked++
+		runners := jobRunners(t, key, job)
+		for _, want := range []string{amd64Runner, arm64Runner} {
+			if !slices.Contains(runners, want) {
+				t.Errorf("%s does not run on %s (its runners: %v); run it from a matrix over both, or exempt it in archExempt with a reason", key, want, runners)
 			}
 		}
+	}
+	if checked == 0 {
+		t.Error("no job of a pull_request workflow was checked, so nothing proves the gate runs on arm64")
 	}
 	for key := range archExempt {
 		if !used[key] {
@@ -71,21 +69,18 @@ func TestEveryPullRequestJobRunsOnArm64AndAmd64(t *testing.T) {
 }
 
 // The trial release is installed by the action from this commit on each runner, so the bundle it
-// installs is the runner's own architecture's: a fixed name would install amd64 on arm64 and fail,
-// or, worse, prove one bundle twice.
+// installs is the runner's own architecture's: a fixed name would prove one bundle twice.
 func TestTheTrialReleaseInstallsTheRunnersOwnBundle(t *testing.T) {
 	found := 0
-	for name, workflow := range pullRequestWorkflows(t) {
-		for id, job := range workflow.Jobs {
-			for _, step := range job.Steps {
-				bundle, ok := step.Env["ACTIONS_QA_CI_BUNDLE"]
-				if step.Uses != "./" || !ok {
-					continue
-				}
-				found++
-				if !strings.Contains(bundle, "runner.arch") || strings.Contains(bundle, "_linux_amd64") || strings.Contains(bundle, "_linux_arm64") {
-					t.Errorf("%s/%s installs %q; name the bundle from runner.arch", name, id, bundle)
-				}
+	for key, job := range pullRequestJobs(t) {
+		for _, step := range job.Steps {
+			bundle, ok := mappingValue(step.Env, "ACTIONS_QA_CI_BUNDLE")
+			if step.Uses != "./" || !ok {
+				continue
+			}
+			found++
+			if !strings.HasSuffix(bundle, trialBundleArch) {
+				t.Errorf("%s installs %q; name the bundle %s", key, bundle, trialBundleArch)
 			}
 		}
 	}
@@ -94,26 +89,42 @@ func TestTheTrialReleaseInstallsTheRunnersOwnBundle(t *testing.T) {
 	}
 }
 
-// pullRequestWorkflows reads every workflow in .github/workflows whose on: names pull_request.
-func pullRequestWorkflows(t *testing.T) map[string]ciWorkflow {
+// pullRequestJobs reads every job of every workflow in .github/workflows whose on: names
+// pull_request, keyed "<workflow file>/<job id>". Other workflows are not decoded past on:.
+func pullRequestJobs(t *testing.T) map[string]ciJob {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(".github", "workflows", "*.y*ml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]ciWorkflow{}
+	out := map[string]ciJob{}
+	workflows := 0
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var workflow ciWorkflow
+		var workflow struct {
+			On   yaml.Node            `yaml:"on"`
+			Jobs map[string]yaml.Node `yaml:"jobs"`
+		}
 		if err := yaml.Unmarshal(content, &workflow); err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
-		if triggers(workflow.On, "pull_request") {
-			out[filepath.Base(path)] = workflow
+		if !triggers(workflow.On, "pull_request") {
+			continue
 		}
+		workflows++
+		for id, node := range workflow.Jobs {
+			var job ciJob
+			if err := node.Decode(&job); err != nil {
+				t.Fatalf("%s: job %s: %v", path, id, err)
+			}
+			out[filepath.Base(path)+"/"+id] = job
+		}
+	}
+	if workflows == 0 {
+		t.Fatal("no workflow is triggered on pull_request, so nothing gates a change")
 	}
 
 	return out
@@ -126,35 +137,41 @@ func triggers(on yaml.Node, event string) bool {
 		return on.Value == event
 	case yaml.SequenceNode:
 		for _, item := range on.Content {
-			if item.Value == event {
+			if item.Kind == yaml.ScalarNode && item.Value == event {
 				return true
 			}
 		}
 	case yaml.MappingNode:
-		for i := 0; i < len(on.Content); i += 2 {
-			if on.Content[i].Value == event {
-				return true
-			}
-		}
+		_, ok := mappingNode(on, event)
+
+		return ok
 	}
 
 	return false
 }
 
-// matrixRunners is the list of runners a job runs on: its runs-on must be the matrix's runner
-// key, and that key a literal list. A job on a single runner label yields that label alone.
-func matrixRunners(t *testing.T, key string, job ciJob) []string {
+// jobRunners is the list of runners a job runs on. A job on one label yields that label alone; a
+// job on ${{ matrix.runner }} yields the matrix's literal runner list. A matrix with include or
+// exclude, or a runner list that is not literal, is refused: what it runs on is not read here.
+func jobRunners(t *testing.T, key string, job ciJob) []string {
 	t.Helper()
 	if job.RunsOn.Kind != yaml.ScalarNode {
-		t.Errorf("%s: runs-on is not a single label or matrix expression", key)
+		t.Errorf("%s: runs-on must be one label or exactly ${{ matrix.runner }}", key)
 
 		return nil
 	}
-	label := strings.TrimSpace(job.RunsOn.Value)
-	if label != "${{ matrix.runner }}" {
-		return []string{label}
+	label := strings.Join(strings.Fields(job.RunsOn.Value), "")
+	if label != "${{matrix.runner}}" {
+		return []string{job.RunsOn.Value}
 	}
-	runner, ok := job.Strategy.Matrix["runner"]
+	for _, refused := range []string{"include", "exclude"} {
+		if _, ok := mappingNode(job.Strategy.Matrix, refused); ok {
+			t.Errorf("%s: the matrix has %s, so the runners it covers are not a literal list; list them under runner alone", key, refused)
+
+			return nil
+		}
+	}
+	runner, ok := mappingNode(job.Strategy.Matrix, "runner")
 	if !ok || runner.Kind != yaml.SequenceNode {
 		t.Errorf("%s: runs-on reads matrix.runner, but strategy.matrix.runner is not a literal list", key)
 
@@ -166,4 +183,29 @@ func matrixRunners(t *testing.T, key string, job ciJob) []string {
 	}
 
 	return runners
+}
+
+// mappingNode is the value of key in a mapping node; false when the node is no mapping or has no
+// such key.
+func mappingNode(node yaml.Node, key string) (*yaml.Node, bool) {
+	if node.Kind != yaml.MappingNode {
+		return nil, false
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			return node.Content[i+1], true
+		}
+	}
+
+	return nil, false
+}
+
+// mappingValue is the scalar value of key in a mapping node.
+func mappingValue(node yaml.Node, key string) (string, bool) {
+	value, ok := mappingNode(node, key)
+	if !ok || value.Kind != yaml.ScalarNode {
+		return "", false
+	}
+
+	return value.Value, true
 }
