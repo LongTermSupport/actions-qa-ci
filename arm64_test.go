@@ -27,7 +27,13 @@ var archExempt = map[string]string{
 	"ci.yml/CI":    "runs no check itself; it judges the results of the check jobs, which run on both",
 }
 
+// gateJudge is the job of ci.yml that branch protection would wait on: the one check that judges
+// every other job, so a check job is gated by being needed by it.
+const gateJudge = "CI"
+
 type ciJob struct {
+	Needs    yaml.Node `yaml:"needs"`
+	If       string    `yaml:"if"`
 	RunsOn   yaml.Node `yaml:"runs-on"`
 	Strategy struct {
 		Matrix yaml.Node `yaml:"matrix"`
@@ -86,6 +92,44 @@ func TestTheTrialReleaseInstallsTheRunnersOwnBundle(t *testing.T) {
 	}
 	if found == 0 {
 		t.Fatal("no pull_request job runs the action from this commit against a trial release")
+	}
+}
+
+// The merge gate is one check, the CI job, so a job it does not need is a check nothing waits on:
+// it can go red, on either architecture, and the change still merges. The judge needs every other
+// job of ci.yml, and runs always, so a cancelled run is judged rather than skipped (a skipped
+// check satisfies branch protection).
+func TestTheCIJudgeNeedsEveryOtherJobAndAlwaysRuns(t *testing.T) {
+	jobs := pullRequestJobs(t)
+	judge, ok := jobs["ci.yml/"+gateJudge]
+	if !ok {
+		t.Fatalf("ci.yml has no %s job to judge the others", gateJudge)
+	}
+	if strings.Join(strings.Fields(judge.If), "") != "${{always()}}" {
+		t.Errorf("ci.yml/%s runs if %q; it must be ${{ always() }}, so a cancelled run fails it rather than skipping it", gateJudge, judge.If)
+	}
+	var needs []string
+	switch judge.Needs.Kind {
+	case yaml.ScalarNode:
+		needs = []string{judge.Needs.Value}
+	case yaml.SequenceNode:
+		for _, item := range judge.Needs.Content {
+			needs = append(needs, item.Value)
+		}
+	}
+	for key := range jobs {
+		id, inCI := strings.CutPrefix(key, "ci.yml/")
+		if !inCI || id == gateJudge {
+			continue
+		}
+		if !slices.Contains(needs, id) {
+			t.Errorf("ci.yml/%s does not need %s, so its result gates nothing; add it to needs", gateJudge, id)
+		}
+	}
+	for _, id := range needs {
+		if _, exists := jobs["ci.yml/"+id]; !exists {
+			t.Errorf("ci.yml/%s needs %s, which is no job of ci.yml", gateJudge, id)
+		}
 	}
 }
 

@@ -209,37 +209,51 @@ jobs:
             exit "$status"
           fi
 
-  # The check a merge waits on. It always runs, so it reports under its own name whatever the
-  # scope, and it passes only when every check job passed on both architectures, or was skipped
-  # because the change is documentation alone.
+  # The check a merge waits on. It runs always, a cancelled run included, so it reports under its
+  # own name whatever happened, and it needs every other job (arm64_test.go fails one it does not).
+  # It passes only when the scope gate succeeded and every other job passed on both
+  # architectures, or was skipped because the change is documentation alone. A failed gate still
+  # runs the checks in full, but the run is red: the gate is this program's own scope command.
   CI:
     name: CI
     needs: [scope, checks, php-qa-ci]
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Judge the check jobs
+      - name: Judge every job this one needs
         env:
           SCOPE: ${{ needs.scope.outputs.scope }}
-          CHECKS: ${{ needs.checks.result }}
-          DOGFOOD: ${{ needs.php-qa-ci.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          for result in "checks=$CHECKS" "php-qa-ci=$DOGFOOD"; do
-            case "${result#*=}" in
-              success) ;;
-              skipped)
+          results="$(jq -r 'to_entries[] | "\(.key)=\(.value.result)"' <<< "$NEEDS")"
+          if [ -z "$results" ]; then
+            echo "::error title=CI::the judge needs no job, so it judges nothing"
+            exit 1
+          fi
+          failed=0
+          while IFS='=' read -r job result; do
+            case "$job=$result" in
+              scope=success | *=success) ;;
+              scope=*)
+                echo "::error title=CI::the scope gate ended $result"
+                failed=1
+                ;;
+              *=skipped)
                 if [ "$SCOPE" != docs ]; then
-                  echo "::error title=CI::${result%%=*} was skipped, but the scope is '$SCOPE', not docs"
-                  exit 1
+                  echo "::error title=CI::$job was skipped, but the scope is '$SCOPE', not docs"
+                  failed=1
                 fi
                 ;;
               *)
-                echo "::error title=CI::${result%%=*} ended ${result#*=}"
-                exit 1
+                echo "::error title=CI::$job ended $result"
+                failed=1
                 ;;
             esac
-          done
-          echo "every check job passed on amd64 and arm64, or was skipped for documentation (scope '$SCOPE')"
+          done <<< "$results"
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+          echo "the scope gate succeeded ('$SCOPE'), and every check job passed on amd64 and arm64 or was skipped for documentation"

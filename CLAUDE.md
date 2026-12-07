@@ -50,9 +50,10 @@ Every job of a pull_request workflow runs on `ubuntu-24.04` and `ubuntu-24.04-ar
 over `runner`; `arm64_test.go` fails one that does not, unless `archExempt` names it with a reason.
 The arm64 runner is free for public repositories only.
 
-The check that gates a merge is the `CI` job of `.github/workflows/ci.yml`, which always runs and
-passes only when the `Checks` and dogfood jobs passed on both architectures (or were skipped for
-a documentation-only change); making it a required
+The check that gates a merge is the `CI` job of `.github/workflows/ci.yml`. It always runs, needs
+every other job of ci.yml (`arm64_test.go` fails one it does not), and passes only when the scope
+gate succeeded and every other job passed on both architectures (or was skipped for a
+documentation-only change); making it a required
 status check through branch protection is the Owner's setting, and is not yet in place. Open a pull request from a
 branch named `feature/…`, `bugfix/…` or `chore/…`; the default branch is `main`.
 
