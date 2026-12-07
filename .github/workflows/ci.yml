@@ -86,12 +86,20 @@ jobs:
           printf '%s\n' "$changed" |
             go run ./cmd/actions-qa scope --event "$EVENT" --ref "$REF" --head-ref "$HEAD_REF" --title "$TITLE" | tee -a "$GITHUB_OUTPUT"
 
+  # Every check job runs on amd64 and arm64: a release ships both bundles, and the gate proves
+  # each on its own architecture (arm64_test.go fails a pull_request job that drops one).
   CI:
-    name: CI
+    name: CI (${{ matrix.runner }})
     needs: scope
     # A failed gate leaves the scope empty, which is not docs, so the job runs in full.
     if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -126,8 +134,10 @@ jobs:
 
       # The release path, proven for a trial version on a full run: both bundles, checksums.txt
       # and install.sh as the release workflow builds them, then the action at this commit
-      # installing the amd64 bundle and checking this repository with the installed program. A
-      # change to the release path is judge-change (.github/actions-qa-ci.yml), so it runs here.
+      # installing the runner's own bundle (amd64 or arm64) and checking this repository with the
+      # installed program. install.sh refuses a bundle that is not the machine's, so a wrong pick
+      # fails. A change to the release path is judge-change (.github/actions-qa-ci.yml), so it
+      # runs here.
       - name: Build the release assets for a trial version
         if: needs.scope.outputs.scope != 'changed'
         run: sh scripts/build-release.sh 0.0.0 "$RUNNER_TEMP/trial-release"
@@ -136,7 +146,7 @@ jobs:
         if: needs.scope.outputs.scope != 'changed'
         uses: ./
         env:
-          ACTIONS_QA_CI_BUNDLE: ${{ runner.temp }}/trial-release/actions-qa-ci_0.0.0_linux_amd64.tar.gz
+          ACTIONS_QA_CI_BUNDLE: ${{ runner.temp }}/trial-release/actions-qa-ci_0.0.0_linux_${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
           ACTIONS_QA_CI_INSTALL_SCRIPT: ${{ runner.temp }}/trial-release/install.sh
         with:
           version: 0.0.0
@@ -146,10 +156,16 @@ jobs:
   # crash or a run with no verdict on code this repository has never seen fails the change. A
   # finding does not: that repository's workflows are not this one's to fix.
   php-qa-ci:
-    name: Dogfood php-qa-ci
+    name: Dogfood php-qa-ci (${{ matrix.runner }})
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
       contents: read
