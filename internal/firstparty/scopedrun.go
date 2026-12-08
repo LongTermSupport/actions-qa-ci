@@ -3,11 +3,13 @@ package firstparty
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/gitindex"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
 
@@ -40,11 +42,18 @@ var triggerEvents = map[string]string{
 
 // CheckScopedRun is the check on one workflow against the standard of actionsqaci.scopedRun. A
 // workflow that checks pull requests, or has a scope gate, is a QA workflow: it has a gate
-// (a job running actions-qa scope whose answer a job output carries), some job's work reads the
-// scope beyond skipping documentation, no job or step decides by itself on what started the run,
-// and every full-run trigger the record declares can fire.
+// (a job running actions-qa scope whose answer a job output carries) unless the record's
+// docsOnly.exempt declares that it runs in full on every change, some job's work reads the scope
+// beyond skipping documentation or every QA job is declared indivisible (fullRun.indivisible), no
+// job or step decides by itself on what started the run, and every full-run trigger the record
+// declares can fire. Given the project record itself, it is the check on the record's indivisible
+// entries (checkIndivisibleRecord).
 func CheckScopedRun(known func(id string) bool) func(file string) ([]finding.Finding, error) {
 	return func(file string) ([]finding.Finding, error) {
+		if file == record.Path {
+			return checkIndivisibleRecord(known, file)
+		}
+
 		rec, err := loadRecord(known)
 		if err != nil {
 			return nil, err
@@ -60,13 +69,13 @@ func CheckScopedRun(known func(id string) bool) func(file string) ([]finding.Fin
 			return nil, nil
 		}
 		gates := docsGates(jobs)
-		pr, checksPullRequests := on["pull_request"]
 		if len(gates) == 0 {
-			if !checksPullRequests || onlyCallsReusableWorkflows(jobs) {
+			line, missing := missingGate(top)
+			if !missing || rec.DocsOnly.Exempts(file) {
 				return nil, nil
 			}
-			message := fmt.Sprintf("this workflow checks pull requests and has no scope gate, so it runs the same work for every change. Give it a first job that runs actions-qa scope and exports its answer, every other job skipping on scope docs and reading it to choose its work, as `actions-qa rule-doc %s` shows", ScopedRun)
-			f, err := newFinding(ScopedRun, file, pr.line, 1, message)
+			message := fmt.Sprintf("this workflow checks pull requests and has no scope gate, so it runs the same work for every change. Give it a first job that runs actions-qa scope and exports its answer, every other job skipping on scope docs and reading it to choose its work, as `actions-qa rule-doc %s` shows. A workflow whose work no change scope can narrow (a pull-request title check, a leak scan that must also see documentation) runs in full on every change by design: list it under docsOnly.exempt in %s with its reason", ScopedRun, record.Path)
+			f, err := newFinding(ScopedRun, file, line, 1, message)
 			if err != nil {
 				return nil, err
 			}
@@ -84,7 +93,7 @@ func CheckScopedRun(known func(id string) bool) func(file string) ([]finding.Fin
 			return err
 		}
 
-		if err := scopeReadFindings(jobs, gates, report); err != nil {
+		if err := scopeReadFindings(jobs, gates, file, rec.FullRun, report); err != nil {
 			return nil, err
 		}
 		if err := conditionFindings(jobs, gates, report); err != nil {
@@ -99,18 +108,32 @@ func CheckScopedRun(known func(id string) bool) func(file string) ([]finding.Fin
 	}
 }
 
+// missingGate says whether a workflow with no scope gate is a QA workflow that lacks one: it checks
+// pull requests and has a job of its own, not only calls of reusable workflows, which carry their
+// own gate. The line is that of its pull_request trigger.
+func missingGate(top *yaml.Node) (int, bool) {
+	pr, checksPullRequests := triggers(top)["pull_request"]
+	_, jobs := entry(top, "jobs")
+	if !checksPullRequests || jobs == nil || jobs.Kind != yaml.MappingNode || len(docsGates(jobs)) > 0 || onlyCallsReusableWorkflows(jobs) {
+		return 0, false
+	}
+
+	return pr.line, true
+}
+
 // scopeReadFindings reports a gate whose answer no job's work reads: every change then runs the
-// same work, which is the full suite on an ordinary change. A job reads it when the answer reaches
-// its steps (env, with, run) or an if: that compares it with 'full'.
-func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, report func(int, int, string) error) error {
+// same work, which is the full suite on an ordinary change. A job reads it when the answer chooses
+// work it does (jobReadsScope). A gate none of whose QA jobs reads it passes only when the record
+// declares every one of them indivisible.
+func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, fullRun record.FullRun, report func(int, int, string) error) error {
 	for id, gate := range gates {
 		if gate.consult == "" {
 			continue // docsOnlyPush reports a gate whose answer is no job output
 		}
-		if readsScope(jobs, gates, gate.consult) {
+		if readsScope(jobs, gates, gate.consult) || allIndivisible(jobs, id, gate.consult, file, fullRun) {
 			continue
 		}
-		message := fmt.Sprintf("job %s decides the scope of the change, but no job's work reads %s beyond skipping documentation, so every change runs the full suite. Pass it to the QA command (env: {SCOPE: ${{ %s }}}), or run the comprehensive job only when it is 'full'", id, gate.consult, gate.consult)
+		message := fmt.Sprintf("job %s decides the scope of the change, but no job's work reads %s beyond skipping documentation, so every change runs the full suite. Let the answer choose the work: pass it to the QA command (env: {SCOPE: ${{ %s }}}, then ./qa --scope \"$SCOPE\"), or run the comprehensive job only when it is 'full'. Printing it, or testing it to print, chooses nothing. A job with no partial form (an install that proves nothing done in part) is declared in fullRun.indivisible in %s with its reason", id, gate.consult, gate.consult, record.Path)
 		if err := report(gate.key.Line, gate.key.Column, message); err != nil {
 			return err
 		}
@@ -132,75 +155,158 @@ func readsScope(jobs *yaml.Node, gates map[string]docsGate, consult string) bool
 	return false
 }
 
-// choosesWork says whether a condition compares the scope with a value that picks what runs: a
-// comparison with 'docs' alone only skips documentation.
-func choosesWork(condition, consult string) bool {
-	text := compact(condition)
+// qaJobs are the ids of the jobs that need the gate and skip documentation by its answer: the jobs
+// the gate scopes.
+func qaJobs(jobs *yaml.Node, gate, consult string) []string {
+	var ids []string
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		id, body := jobs.Content[i].Value, resolve(jobs.Content[i+1])
+		if id == gate || !needsJob(body, gate) {
+			continue
+		}
+		if _, condition := entry(body, "if"); condition != nil && condition.Kind == yaml.ScalarNode && skipsDocs(condition.Value, consult) {
+			ids = append(ids, id)
+		}
+	}
 
-	return strings.Contains(text, consult) && (strings.Contains(text, "'full'") || strings.Contains(text, "'changed'") || strings.Contains(text, `"full"`) || strings.Contains(text, `"changed"`))
+	return ids
 }
 
-// jobReadsScope says whether a job's work uses the scope: its if: or a step's chooses by 'full' or
-// 'changed', the answer is passed to a called workflow or an action (with), is written in a script,
-// or reaches an env variable that a step then uses.
+// allIndivisible says whether the gate scopes at least one job and the record declares every job
+// it scopes indivisible: skipping documentation is then the only scope its jobs can honour.
+func allIndivisible(jobs *yaml.Node, gate, consult, file string, fullRun record.FullRun) bool {
+	ids := qaJobs(jobs, gate, consult)
+	for _, id := range ids {
+		if !fullRun.IsIndivisible(file, id) {
+			return false
+		}
+	}
+
+	return len(ids) > 0
+}
+
+// needsJob says whether the job names the other in its needs.
+func needsJob(body *yaml.Node, other string) bool {
+	needs, needing := list(body, "needs")
+
+	return needing && slices.Contains(needs, other)
+}
+
+// choosesWork says whether a condition compares a reading of the scope, with == or !=, with a
+// value that picks what runs, 'full' or 'changed', in every branch of an ||. A comparison with
+// 'docs' alone only skips documentation, a 'full' that is not compared with the scope chooses
+// nothing, and a branch of an || without the comparison (|| true) runs whatever the scope.
+func choosesWork(condition string, consults []string) bool {
+	text := strings.ReplaceAll(strings.ReplaceAll(compact(condition), "(", ""), ")", "")
+	compares := func(branch string) bool {
+		return slices.ContainsFunc(consults, func(c string) bool {
+			reading := regexp.QuoteMeta(c)
+
+			return regexp.MustCompile(reading + `[=!]=['"](full|changed)['"]|['"](full|changed)['"][=!]=` + reading).MatchString(branch)
+		})
+	}
+
+	return !slices.ContainsFunc(strings.Split(text, "||"), func(branch string) bool { return !compares(branch) })
+}
+
+// jobDoesWork says whether a job does more than prepare and print: it calls a reusable workflow,
+// or a step of it does work.
+func jobDoesWork(body *yaml.Node, steps []*yaml.Node) bool {
+	if _, uses := entry(body, "uses"); uses != nil {
+		return true
+	}
+
+	return slices.ContainsFunc(steps, stepDoesWork)
+}
+
+// jobReadsScope says whether the scope chooses work the job does: its if: or a step's picks by
+// 'full' or 'changed' and the job or step then does work (stepDoesWork); the answer is passed to
+// a called workflow or an action (with); or a script uses it to choose a command (scriptReadsScope),
+// directly, through an env variable, through $GITHUB_ENV to a later step, or through a step
+// output ($GITHUB_OUTPUT) that a later step of the job reads.
 func jobReadsScope(body *yaml.Node, consult string) bool {
 	if body == nil || body.Kind != yaml.MappingNode {
 		return false
 	}
-	if _, condition := entry(body, "if"); condition != nil && choosesWork(resolve(condition).Value, consult) {
-		return true
-	}
-	if _, with := entry(body, "with"); with != nil && mentions(with, consult) {
-		return true
-	}
-	jobVars := envNames(body, consult)
+	consults := []string{consult}
 	_, steps := entry(body, "steps")
-	if steps == nil || steps.Kind != yaml.SequenceNode {
-		return false
+	var stepList []*yaml.Node
+	if steps != nil && steps.Kind == yaml.SequenceNode {
+		for _, step := range steps.Content {
+			stepList = append(stepList, resolve(step))
+		}
 	}
-	for _, step := range steps.Content {
-		step = resolve(step)
-		if _, condition := entry(step, "if"); condition != nil && choosesWork(resolve(condition).Value, consult) {
+	if _, uses := entry(body, "uses"); uses != nil {
+		if _, with := entry(body, "with"); with != nil && mentionsAny(with, consults) {
 			return true
 		}
-		if _, with := entry(step, "with"); with != nil && mentions(with, consult) {
+	}
+	if _, condition := entry(body, "if"); condition != nil && choosesWork(resolve(condition).Value, consults) && jobDoesWork(body, stepList) {
+		return true
+	}
+
+	var carried []string // variables a step wrote to $GITHUB_ENV from the scope
+	for _, step := range stepList {
+		if _, condition := entry(step, "if"); condition != nil && choosesWork(resolve(condition).Value, consults) && stepDoesWork(step) {
 			return true
+		}
+		if _, with := entry(step, "with"); with != nil && mentionsAny(with, consults) {
+			return true
+		}
+		if _, uses := entry(step, "uses"); uses != nil && !preparation(step) && len(envNames(step, consults)) > 0 {
+			return true // the scope given to this action alone, in its step's env, as with: gives it
 		}
 		_, run := entry(step, "run")
-		script := ""
-		if run != nil && run.Kind == yaml.ScalarNode {
-			script = run.Value
+		if run == nil || run.Kind != yaml.ScalarNode {
+			continue
 		}
-		if strings.Contains(compact(script), consult) {
+		names := append(append(envNames(body, consults), envNames(step, consults)...), carried...)
+		read := scriptReadsScope(run.Value, consults, names)
+		if read.chooses {
 			return true
 		}
-		if names := append(envNames(step, consult), jobVars...); len(names) > 0 && usesAny(script, names) {
-			return true
+		carried = append(carried, read.env...)
+		if _, id := entry(step, "id"); id != nil && id.Kind == yaml.ScalarNode && id.Value != "" {
+			for _, key := range read.outputs {
+				consults = append(consults, "steps."+id.Value+".outputs."+key)
+			}
 		}
 	}
 
 	return false
 }
 
-// usesAny says whether a script names one of the variables as a word.
-func usesAny(script string, names []string) bool {
-	quoted := make([]string, len(names))
-	for i, name := range names {
-		quoted[i] = regexp.QuoteMeta(name)
+// stepDoesWork says whether a step does more than prepare and print: it runs an action that is not
+// preparation (checkout, setup, cache, artifacts), or its script runs a command that is not a
+// print or a no-op.
+func stepDoesWork(step *yaml.Node) bool {
+	if _, uses := entry(step, "uses"); uses != nil {
+		return !preparation(step)
+	}
+	_, run := entry(step, "run")
+	if run == nil || run.Kind != yaml.ScalarNode {
+		return false
+	}
+	for _, line := range scriptLines(run.Value) {
+		for _, c := range splitCommands(line) {
+			if classify(c.text) == commandWork {
+				return true
+			}
+		}
 	}
 
-	return regexp.MustCompile(`\b(` + strings.Join(quoted, "|") + `)\b`).MatchString(script)
+	return false
 }
 
-// envNames are the env variables of a job or step whose value holds the scope.
-func envNames(owner *yaml.Node, consult string) []string {
+// envNames are the env variables of a job or step whose value holds a reading of the scope.
+func envNames(owner *yaml.Node, consults []string) []string {
 	_, env := entry(owner, "env")
 	if env == nil || env.Kind != yaml.MappingNode {
 		return nil
 	}
 	var names []string
 	for i := 0; i+1 < len(env.Content); i += 2 {
-		if mentions(env.Content[i+1], consult) {
+		if mentionsAny(env.Content[i+1], consults) {
 			names = append(names, env.Content[i].Value)
 		}
 	}
@@ -209,21 +315,21 @@ func envNames(owner *yaml.Node, consult string) []string {
 }
 
 // mentions says whether a scalar under the node holds the text, whitespace removed.
-func mentions(node *yaml.Node, text string) bool {
+func mentions(node *yaml.Node, text string) bool { return mentionsAny(node, []string{text}) }
+
+// mentionsAny says whether a scalar under the node holds one of the texts, whitespace removed.
+func mentionsAny(node *yaml.Node, texts []string) bool {
 	node = resolve(node)
 	if node == nil {
 		return false
 	}
 	if node.Kind == yaml.ScalarNode {
-		return strings.Contains(compact(node.Value), text)
-	}
-	for _, child := range node.Content {
-		if mentions(child, text) {
-			return true
-		}
+		text := compact(node.Value)
+
+		return slices.ContainsFunc(texts, func(t string) bool { return strings.Contains(text, t) })
 	}
 
-	return false
+	return slices.ContainsFunc(node.Content, func(child *yaml.Node) bool { return mentionsAny(child, texts) })
 }
 
 // conditionFindings reports each if: that reads what started the run, of a QA job (one that needs
@@ -328,3 +434,477 @@ func admitsTags(config *yaml.Node) bool {
 
 	return !written(config, "branches") && !written(config, "branches-ignore")
 }
+
+// checkIndivisibleRecord is the check on the record's fullRun.indivisible entries: a finding at
+// each entry that names no tracked workflow, no job of it, a job of a workflow with no scope gate,
+// a job that does not need the gate and skip documentation by it, or a job that reads the scope
+// and so has a partial form. An entry that names nothing would excuse a job added later without
+// anyone deciding.
+func checkIndivisibleRecord(known func(id string) bool, recordFile string) ([]finding.Finding, error) {
+	rec, err := record.Load(recordFile, known)
+	if err != nil {
+		return nil, err
+	}
+	if len(rec.FullRun.Indivisible) == 0 {
+		return nil, nil
+	}
+	root, err := workingRoot()
+	if err != nil {
+		return nil, err
+	}
+	index, err := gitindex.Read(root)
+	if err != nil {
+		return nil, err
+	}
+	tracked := map[string]bool{}
+	for _, e := range index {
+		if e.IsRegular() {
+			tracked[e.Path] = true
+		}
+	}
+
+	var found []finding.Finding
+	for i, j := range rec.FullRun.Indivisible {
+		if j.Workflow == "" || j.Job == "" {
+			continue // an empty entry refuses the record, which Load reports
+		}
+		problem := ""
+		if tracked[j.Workflow] {
+			problem, err = indivisibleProblem(j)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			problem = fmt.Sprintf("names %s, and there is no tracked workflow there; remove it, or name the workflow the job is in", j.Workflow)
+		}
+		if problem == "" {
+			continue
+		}
+		f, err := newFinding(ScopedRun, recordFile, max(j.Line, 1), 1, fmt.Sprintf("fullRun indivisible entry %d (job %s of %s) %s", i+1, j.Job, j.Workflow, problem))
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, f)
+	}
+	finding.Sort(found)
+
+	return found, nil
+}
+
+// indivisibleProblem is what makes an indivisible entry name no indivisible job, or empty.
+func indivisibleProblem(j record.IndivisibleJob) (string, error) {
+	top, err := readWorkflow(j.Workflow)
+	if err != nil {
+		return "", err
+	}
+	var jobs *yaml.Node
+	if top != nil {
+		_, jobs = entry(top, "jobs")
+	}
+	if jobs == nil || jobs.Kind != yaml.MappingNode {
+		return "names a workflow that has no jobs; remove it", nil
+	}
+	gates := docsGates(jobs)
+	if len(gates) == 0 {
+		return fmt.Sprintf("excuses nothing: %s has no scope gate, so there is no scope for the job to honour; give the workflow a gate, or, if it runs in full on every change by design, list it under docsOnly.exempt instead", j.Workflow), nil
+	}
+	_, body := entry(jobs, j.Job)
+	if body == nil {
+		return fmt.Sprintf("excuses nothing: %s has no job %s; name the job by its id, or remove the entry", j.Workflow, j.Job), nil
+	}
+	for id, gate := range gates {
+		if gate.consult == "" || !slices.Contains(qaJobs(jobs, id, gate.consult), j.Job) {
+			continue
+		}
+		if jobReadsScope(resolve(body), gate.consult) {
+			return "excuses nothing: the job reads the scope beyond skipping documentation, so it has a partial form; remove the entry", nil
+		}
+
+		return "", nil
+	}
+
+	return "excuses nothing: the job does not need the scope gate and skip documentation by it; write its if: as ${{ !cancelled() && needs.<gate>.outputs.scope != 'docs' }}, or remove the entry", nil
+}
+
+// scopeRead is what a script does with the scope: whether it chooses a command by it, and the
+// variables ($GITHUB_ENV) and step outputs ($GITHUB_OUTPUT) it hands the scope on in.
+type scopeRead struct {
+	chooses      bool
+	env, outputs []string
+}
+
+// scopeExpression stands in a script for an expression that reads the scope.
+const scopeExpression = "ACTIONS_QA_SCOPE_EXPRESSION"
+
+// expression matches a ${{ }} expression written into a script.
+var expression = regexp.MustCompile(`\$\{\{[^}]*\}\}`)
+
+// assigned matches the variable a NAME=value text assigns.
+var assigned = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)=`)
+
+// assignmentWord matches a word of a command that is an assignment, NAME=value.
+var assignmentWord = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
+// scriptReadsScope reads a run: script line by line for what it does with the scope, given the
+// expressions that read it and the variables that hold it. The scope chooses a command when it is
+// in the words of a command that is not a print or a no-op; when a test of it ([, [[, test, case)
+// is followed on its line, or in the if, case or loop it opens, by such a command; or when a print
+// of it is piped into one. A pure assignment hands the scope to the variable assigned, for the
+// lines after it. A print of it into $GITHUB_ENV or $GITHUB_OUTPUT hands it to later steps.
+// Anything else (a print, a no-op, a comment, a test that only guards prints) chooses nothing.
+func scriptReadsScope(script string, consults, names []string) scopeRead {
+	script = expression.ReplaceAllStringFunc(script, func(e string) string {
+		if slices.ContainsFunc(consults, func(c string) bool { return strings.Contains(compact(e), c) }) {
+			return "$" + scopeExpression
+		}
+
+		return e
+	})
+	names = append(slices.Clone(names), scopeExpression)
+
+	var read scopeRead
+	lines := scriptLines(script)
+	for i, line := range lines {
+		commands := splitCommands(line)
+		refers := func(c command) bool { return refersTo(c.text, names) }
+		if !slices.ContainsFunc(commands, refers) {
+			continue
+		}
+		for n, c := range commands {
+			if !refers(c) {
+				continue
+			}
+			switch kind := classify(c.text); kind {
+			case commandWork:
+				read.chooses = true
+			case commandAssign:
+				for _, m := range assigned.FindAllStringSubmatch(c.text, -1) {
+					names = append(names, m[1])
+				}
+			case commandTest:
+				read.chooses = testChoosesWork(c, commands[n+1:], n == 0, lines[i+1:])
+			case commandPrint:
+				if pipedIntoWork(commands[n+1:]) {
+					read.chooses = true
+				}
+				handed := assignedIn(c.text)
+				if strings.Contains(line, "GITHUB_ENV") {
+					read.env = append(read.env, handed...)
+				}
+				if strings.Contains(line, "GITHUB_OUTPUT") {
+					read.outputs = append(read.outputs, handed...)
+				}
+			}
+			if read.chooses {
+				return read
+			}
+		}
+	}
+
+	return read
+}
+
+// assignedIn are the names a printed NAME=value text assigns.
+func assignedIn(text string) []string {
+	var out []string
+	for _, m := range assigned.FindAllStringSubmatch(text, -1) {
+		out = append(out, m[1])
+	}
+
+	return out
+}
+
+// refersTo says whether a command expands one of the variables ($NAME or ${NAME...}).
+func refersTo(text string, names []string) bool {
+	return slices.ContainsFunc(names, func(name string) bool {
+		return regexp.MustCompile(`\$\{?#?` + regexp.QuoteMeta(name) + `\b`).MatchString(text)
+	})
+}
+
+// choice matches a value of the scope that picks what runs.
+var choice = regexp.MustCompile(`\b(full|changed)\b`)
+
+// testChoosesWork says whether a test of the scope chooses work: it compares the scope with
+// 'full' or 'changed' (a test of presence, or of 'docs' alone, chooses nothing), and a command that
+// does work runs on its answer: chained after it with && or ||, in the arm of a one-line case, or,
+// for a test that opens an if, a loop or a case, anywhere in the block it opens. A test whose
+// answer a ; discards chooses nothing.
+func testChoosesWork(test command, rest []command, first bool, following []string) bool {
+	if first && firstWord(test.text) == "case" {
+		var texts []string
+		if at := strings.Index(test.text, " in "); at >= 0 {
+			texts = append(texts, test.text[at+len(" in "):])
+		}
+		for _, c := range rest {
+			texts = append(texts, c.text)
+		}
+		if !slices.ContainsFunc(rest, closes) {
+			for _, line := range blockLines(following) {
+				for _, c := range splitCommands(line) {
+					texts = append(texts, c.text)
+				}
+			}
+		}
+
+		return armChoosesWork(texts)
+	}
+	if !choice.MatchString(test.text) {
+		return false
+	}
+	if first && opensBlock(test.text) {
+		if end := slices.IndexFunc(rest, closes); end >= 0 {
+			rest = rest[:end] // the block closes on its own line: what follows is not in it
+		} else if slices.ContainsFunc(blockLines(following), lineDoesWork) {
+			return true
+		}
+
+		return slices.ContainsFunc(rest, func(c command) bool { return classify(c.text) == commandWork })
+	}
+	for _, c := range rest {
+		if c.sep == ";" {
+			return false
+		}
+		if classify(c.text) == commandWork {
+			return true
+		}
+	}
+
+	return false
+}
+
+// closes says whether a command closes a block: fi, done or esac.
+func closes(c command) bool {
+	switch firstWord(c.text) {
+	case "fi", "done", "esac":
+		return true
+	}
+
+	return false
+}
+
+// armChoosesWork says whether, of the commands of a case's arms in order, one that does work sits
+// in an arm whose pattern names full or changed. The arm a command is in is the last pattern seen.
+func armChoosesWork(texts []string) bool {
+	pattern := ""
+	for _, text := range texts {
+		text = strings.TrimSpace(text)
+		if firstWord(text) == "esac" {
+			return false
+		}
+		if p := casePattern.FindString(text); p != "" {
+			pattern, text = p, text[len(p):]
+		}
+		if choice.MatchString(pattern) && classify(text) == commandWork {
+			return true
+		}
+	}
+
+	return false
+}
+
+// lineDoesWork says whether a line runs a command that is not a print or a no-op.
+func lineDoesWork(line string) bool {
+	return slices.ContainsFunc(splitCommands(line), func(c command) bool { return classify(c.text) == commandWork })
+}
+
+// pipedIntoWork says whether a print's output is piped into a command that does work.
+func pipedIntoWork(rest []command) bool {
+	for _, c := range rest {
+		if !c.piped {
+			return false
+		}
+		if classify(c.text) == commandWork {
+			return true
+		}
+	}
+
+	return false
+}
+
+// opensBlock says whether a command opens an if, a loop or a case whose body it controls.
+func opensBlock(text string) bool {
+	switch firstWord(text) {
+	case "if", "elif", "while", "until", "case":
+		return true
+	}
+
+	return false
+}
+
+// blockLines are the lines of the body of the block opened on the line before them, up to the
+// fi, done or esac that closes it.
+func blockLines(lines []string) []string {
+	depth := 0
+	for i, line := range lines {
+		for _, c := range splitCommands(line) {
+			switch firstWord(c.text) {
+			case "if", "while", "until", "for", "case", "select":
+				depth++
+			case "fi", "done", "esac":
+				depth--
+				if depth < 0 {
+					return lines[:i]
+				}
+			}
+		}
+	}
+
+	return lines
+}
+
+func firstWord(text string) string {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return ""
+	}
+
+	return fields[0]
+}
+
+// scriptLines are the logical lines of a script: a line ending in a backslash is joined to the
+// next, and a comment is removed.
+func scriptLines(script string) []string {
+	var lines []string
+	pending := ""
+	for _, line := range strings.Split(script, "\n") {
+		if strings.HasSuffix(line, "\\") {
+			pending += strings.TrimSuffix(line, "\\") + " "
+
+			continue
+		}
+		lines = append(lines, withoutComment(pending+line))
+		pending = ""
+	}
+	if pending != "" {
+		lines = append(lines, withoutComment(pending))
+	}
+
+	return lines
+}
+
+// withoutComment is a line up to a # that starts a word outside quotes.
+func withoutComment(line string) string {
+	var quote rune
+	for i, r := range line {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+		case r == '\'' || r == '"':
+			quote = r
+		case r == '#' && (i == 0 || line[i-1] == ' ' || line[i-1] == '\t'):
+			return line[:i]
+		}
+	}
+
+	return line
+}
+
+// command is one simple command of a line, and the separator before it: empty for the first, or
+// ;, &&, || or |. A command after | is fed by a pipe.
+type command struct {
+	text, sep string
+	piped     bool
+}
+
+// splitCommands splits a line at ;, &&, || and |, outside quotes.
+func splitCommands(line string) []command {
+	var out []command
+	var quote byte
+	start, sep := 0, ""
+	flush := func(end int, next string) {
+		out = append(out, command{text: strings.TrimSpace(line[start:end]), sep: sep, piped: sep == "|"})
+		sep = next
+	}
+	for i := 0; i < len(line); i++ {
+		b := line[i]
+		switch {
+		case quote != 0:
+			if b == quote {
+				quote = 0
+			}
+		case b == '\'' || b == '"':
+			quote = b
+		case b == ';':
+			flush(i, ";")
+			start = i + 1
+		case (b == '&' || b == '|') && i+1 < len(line) && line[i+1] == b:
+			flush(i, line[i:i+2])
+			start = i + 2
+			i++
+		case b == '|':
+			flush(i, "|")
+			start = i + 1
+		}
+	}
+	flush(len(line), "")
+
+	return out
+}
+
+// The kinds of a simple command.
+const (
+	commandNone = iota
+	commandAssign
+	commandPrint
+	commandTest
+	commandWork
+)
+
+// prints are the commands, by base name, that only print or do nothing.
+var prints = []string{"echo", "printf", ":", "true", "false", "sleep", "cat", "tee", "break", "continue", "return"}
+
+// keywords lead a command without being it.
+var keywords = []string{"if", "elif", "then", "else", "do", "while", "until", "!", "{", "(", "time"}
+
+// closers end a block and run nothing.
+var closers = []string{"fi", "done", "esac", "}", ")", ""}
+
+// casePattern matches the pattern that starts an arm of a case.
+var casePattern = regexp.MustCompile(`^\(?[^\s()$]*\)\s*`)
+
+// classify says what kind of command a simple command is.
+func classify(text string) int {
+	words := strings.Fields(casePattern.ReplaceAllString(strings.TrimSpace(text), ""))
+	for len(words) > 0 && slices.Contains(keywords, words[0]) {
+		words = words[1:]
+	}
+	if len(words) == 0 || slices.Contains(closers, words[0]) {
+		return commandNone
+	}
+	switch words[0] {
+	case "[", "[[", "test", "case":
+		return commandTest
+	case "export", "local", "readonly", "declare", "typeset":
+		words = words[1:]
+		for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+			words = words[1:]
+		}
+		if len(words) == 0 {
+			return commandNone
+		}
+	}
+	for len(words) > 0 && assignmentWord.MatchString(words[0]) {
+		words = words[1:]
+	}
+	switch {
+	case len(words) == 0:
+		return commandAssign
+	}
+	for len(words) > 1 && slices.Contains(wrappers, words[0]) {
+		words = words[1:]
+		for len(words) > 1 && strings.HasPrefix(words[0], "-") {
+			words = words[1:]
+		}
+	}
+	name := words[0][strings.LastIndex(words[0], "/")+1:]
+	if slices.Contains(prints, name) && !strings.Contains(text, "$(") && !strings.Contains(text, "`") {
+		return commandPrint // a command substitution inside a print runs a command of its own
+	}
+
+	return commandWork
+}
+
+// wrappers run the command that follows them.
+var wrappers = []string{"command", "builtin", "env", "exec", "nohup"}

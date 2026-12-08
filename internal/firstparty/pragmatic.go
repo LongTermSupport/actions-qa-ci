@@ -770,8 +770,16 @@ func checkDocsOnlyRecord(known func(id string) bool, recordFile string) ([]findi
 		if err != nil {
 			return nil, err
 		}
-		if len(would) == 0 {
-			if err := report(e.Line, fmt.Sprintf("docsOnly exempt entry %d (%s) excuses nothing: a docs-only change does not start that workflow; remove it", i+1, e.Workflow)); err != nil {
+		top, err := readWorkflow(e.Workflow)
+		if err != nil {
+			return nil, err
+		}
+		ungated := false
+		if top != nil {
+			_, ungated = missingGate(top)
+		}
+		if len(would) == 0 && !ungated {
+			if err := report(e.Line, fmt.Sprintf("docsOnly exempt entry %d (%s) excuses nothing: a docs-only change does not start that workflow, and it is no pull-request workflow without a scope gate; remove it", i+1, e.Workflow)); err != nil {
 				return nil, err
 			}
 		}

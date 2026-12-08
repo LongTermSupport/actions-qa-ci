@@ -39,7 +39,7 @@ jobs:
     steps:
       - env:
           SCOPE: ${{ needs.scope.outputs.scope }}
-        run: echo "$SCOPE"
+        run: make test SCOPE="$SCOPE"
 `
 
 // fakeGitHub is a GitHub that answers the three requests the comparison makes, and counts them.

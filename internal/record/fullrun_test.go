@@ -196,3 +196,59 @@ func TestAReleaseTitleAndAReleaseBranchPushAreFullRunTriggers(t *testing.T) {
 		}
 	}
 }
+
+const indivisibleReason = "The install lane provisions a whole machine, and half an install proves nothing about the rest"
+
+// A job with no partial form is declared in fullRun.indivisible, by workflow and job, with the
+// reason; the record keeps where each entry is written.
+func TestAFullRunSectionDeclaresIndivisibleJobsWithReasons(t *testing.T) {
+	data := "version: 1\nfullRun:\n  indivisible:\n    - workflow: .github/workflows/install.yml\n      job: install\n      reason: " + indivisibleReason + "\n"
+	rec, err := record.Parse([]byte(data), everythingIsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rec.FullRun.Indivisible
+	if len(got) != 1 || got[0].Workflow != ".github/workflows/install.yml" || got[0].Job != "install" || got[0].Reason != indivisibleReason || got[0].Line != 4 {
+		t.Errorf("indivisible = %+v, want install.yml's install job with its reason at line 4", got)
+	}
+	if !rec.FullRun.IsIndivisible(".github/workflows/install.yml", "install") || rec.FullRun.IsIndivisible(".github/workflows/install.yml", "test") || rec.FullRun.IsIndivisible(".github/workflows/ci.yml", "install") {
+		t.Error("IsIndivisible must hold for the named job of the named workflow and no other")
+	}
+	if faults := got[0].Faults(); len(faults) != 0 {
+		t.Errorf("faults of a real reason: %+v, want none", faults)
+	}
+
+	weak := "version: 1\nfullRun:\n  indivisible:\n    - workflow: .github/workflows/install.yml\n      job: install\n"
+	rec, err = record.Parse([]byte(weak), everythingIsKnown)
+	if err != nil {
+		t.Fatalf("a missing reason is a finding, not a refusal: %v", err)
+	}
+	if faults := rec.FullRun.Indivisible[0].Faults(); len(faults) != 1 || faults[0].Field != "reason" {
+		t.Errorf("faults of an entry with no reason: %+v, want one on reason", faults)
+	}
+}
+
+func TestAnIndivisibleEntryThatIsMalformedIsRefused(t *testing.T) {
+	reason := "\n      reason: " + indivisibleReason + "\n"
+	cases := map[string]struct{ section, mention string }{
+		"no entries":         {"  indivisible: []\n", "indivisible is empty"},
+		"a bare entry":       {"  indivisible:\n    -\n", "indivisible entry 1 (line 4) is empty"},
+		"no workflow":        {"  indivisible:\n    - job: install" + reason, "workflow is missing"},
+		"no job":             {"  indivisible:\n    - workflow: .github/workflows/install.yml" + reason, "job is missing"},
+		"not a workflow":     {"  indivisible:\n    - workflow: install.yml\n      job: install" + reason, "not a workflow"},
+		"a workflow glob":    {"  indivisible:\n    - workflow: '.github/workflows/*.yml'\n      job: install" + reason, "glob"},
+		"an unknown key":     {"  indivisible:\n    - workflow: .github/workflows/install.yml\n      job: install\n      because: x\n", "because"},
+		"the same job twice": {"  indivisible:\n    - workflow: .github/workflows/install.yml\n      job: install" + reason + "    - workflow: .github/workflows/install.yml\n      job: install" + reason, "listed twice"},
+	}
+	for name, c := range cases {
+		_, err := record.Parse([]byte("version: 1\nfullRun:\n"+c.section), everythingIsKnown)
+		if !errors.Is(err, record.ErrInvalid) || !strings.Contains(err.Error(), c.mention) {
+			t.Errorf("%s: error %v, want the record refused mentioning %q", name, err, c.mention)
+		}
+	}
+
+	two := "version: 1\nfullRun:\n  indivisible:\n    - workflow: .github/workflows/install.yml\n      job: install" + reason + "    - workflow: .github/workflows/install.yml\n      job: image" + reason
+	if _, err := record.Parse([]byte(two), everythingIsKnown); err != nil {
+		t.Errorf("two jobs of one workflow: %v, want them accepted", err)
+	}
+}
