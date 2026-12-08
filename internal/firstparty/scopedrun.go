@@ -74,7 +74,7 @@ func CheckScopedRun(known func(id string) bool) func(file string) ([]finding.Fin
 			if !missing || rec.DocsOnly.Exempts(file) {
 				return nil, nil
 			}
-			message := fmt.Sprintf("this workflow checks pull requests and has no scope gate, so it runs the same work for every change. Give it a first job that runs actions-qa scope and exports its answer, every other job skipping on scope docs and reading it to choose its work, as `actions-qa rule-doc %s` shows. A workflow whose work no change scope can narrow (a pull-request title check, a leak scan that must also see documentation) runs in full on every change by design: list it under docsOnly.exempt in %s with its reason", ScopedRun, record.Path)
+			message := fmt.Sprintf("this workflow checks pull requests and has no scope gate, so it runs the same work for every change. Give it a first job that runs actions-qa scope and exports its answer, every other job skipping on scope docs and reading it to choose its work, as `actions-qa rule-doc %s` shows. A workflow whose work no change scope can narrow (a pull-request title check, a leak scan that must also see documentation) runs in full on every change by design: list it under docsOnly.exempt in %s with its reason. A workflow that already narrows its own work (its tool has its own diff mode or its own gate job) is not exempt: `actions-qa rule-doc %s`, the section \"A repository with a scope gate of its own\", shows how to feed it the gate's answer and keep its required check", ScopedRun, record.Path, ScopedRun)
 			f, err := newFinding(ScopedRun, file, line, 1, message)
 			if err != nil {
 				return nil, err

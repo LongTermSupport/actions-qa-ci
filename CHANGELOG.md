@@ -25,6 +25,10 @@
 
 ### Fixed
 
+- **The `actionsqaci.scopedRun` missing-gate finding names the section for a workflow that narrows its
+  own work** ([issue 77](https://github.com/LongTermSupport/actions-qa-ci/issues/77), second fault):
+  a repository with its own scope decision is pointed to "A repository with a scope gate of its own"
+  on the rule page, not only to `docsOnly.exempt`, which is wrong for it.
 - **`update-tools.yml` and `release.yml` start CI on the branch they open**
   ([issue 81](https://github.com/LongTermSupport/actions-qa-ci/issues/81)): a pull request opened
   with the workflow token starts no run, so the required checks never reported on it. Each now

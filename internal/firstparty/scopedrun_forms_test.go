@@ -54,6 +54,11 @@ func TestAWorkflowThatRunsInFullOnEveryChangeIsDeclaredUnderDocsOnlyExempt(t *te
 		if len(red) != 1 || !strings.Contains(red[0].Message, "docsOnly.exempt") {
 			t.Errorf("%s with no record: %v, want the missing-gate finding naming docsOnly.exempt", name, red)
 		}
+		// A workflow that already narrows its own work is not told only to exempt itself: the
+		// message names the rule page section that is for it.
+		if len(red) == 1 && !strings.Contains(red[0].Message, "A repository with a scope gate of its own") {
+			t.Errorf("%s with no record: %q does not name the section for a workflow with a scope gate of its own", name, red[0].Message)
+		}
 		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text, record.Path: fullEveryChangeRecord}); len(got) != 0 {
 			t.Errorf("%s declared under docsOnly.exempt: %v, want none", name, got)
 		}
