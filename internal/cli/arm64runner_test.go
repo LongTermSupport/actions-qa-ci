@@ -7,7 +7,7 @@ import (
 	"github.com/LongTermSupport/actions-qa-ci/internal/cli"
 )
 
-// A build that runs only on amd64: one actionsqaci.arm64Runner finding, at the jobs key.
+// A build that runs only on amd64: one actionsqaci.arm64Runner finding, at the job.
 const amd64Workflow = `name: build
 on:
   push:
@@ -40,17 +40,23 @@ func TestAnArm64RunnerFindingIsReportedAndAcceptedByAnExceptionOfTheRecord(t *te
 
 	repository(t, map[string]string{workflowPath: amd64Workflow})
 	result := runWith(t, realEnv(t, nil), "check", "--format", "agent")
-	if result.code != cli.ExitFindings || !strings.Contains(result.stdout, "ci.yml:8:1 actionsqaci.arm64Runner") {
-		t.Fatalf("without an exception: exit = %d, want findings at the jobs key; stdout %.600q; stderr %.300q", result.code, result.stdout, result.stderr)
+	if result.code != cli.ExitFindings || !strings.Contains(result.stdout, "ci.yml:9:3 actionsqaci.arm64Runner") {
+		t.Fatalf("without an exception: exit = %d, want a finding at the job; stdout %.600q; stderr %.300q", result.code, result.stdout, result.stderr)
 	}
 
-	// The finding is at the jobs key, inside no job, so an exception that names a job or a step
-	// matches nothing: the finding stays and the exception is reported stale.
+	// The finding is at the job's own key, so an exception that names the job excuses it, and one
+	// that names another job matches nothing: the finding stays and the exception is reported stale.
 	jobScoped := strings.Replace(amd64Exceptions(workflowPath), "    hazard:", "    job: test\n    hazard:", 1)
 	repository(t, map[string]string{workflowPath: amd64Workflow, ".github/actions-qa-ci.yml": jobScoped})
 	result = runWith(t, realEnv(t, nil), "check", "--format", "agent")
-	if result.code != cli.ExitFindings || !strings.Contains(result.stdout, "ci.yml:8:1 actionsqaci.arm64Runner") || !strings.Contains(result.stdout, "actionsqaci.staleException") {
-		t.Errorf("an exception naming a job: exit = %d, want the finding and a stale exception; stdout %.900q; stderr %.300q", result.code, result.stdout, result.stderr)
+	if result.code != cli.ExitOK || !strings.Contains(result.stdout, "1 excepted") {
+		t.Errorf("an exception naming the job: exit = %d, want clean with 1 excepted; stdout %.900q; stderr %.300q", result.code, result.stdout, result.stderr)
+	}
+	otherJob := strings.Replace(amd64Exceptions(workflowPath), "    hazard:", "    job: lint\n    hazard:", 1)
+	repository(t, map[string]string{workflowPath: amd64Workflow, ".github/actions-qa-ci.yml": otherJob})
+	result = runWith(t, realEnv(t, nil), "check", "--format", "agent")
+	if result.code != cli.ExitFindings || !strings.Contains(result.stdout, "ci.yml:9:3 actionsqaci.arm64Runner") || !strings.Contains(result.stdout, "actionsqaci.staleException") {
+		t.Errorf("an exception naming another job: exit = %d, want the finding and a stale exception; stdout %.900q; stderr %.300q", result.code, result.stdout, result.stderr)
 	}
 
 	for name, path := range map[string]string{"for the workflow": workflowPath, "for the repository": ""} {

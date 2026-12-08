@@ -71,8 +71,12 @@
       "description": "actionsqaci.arm64Runner does not judge a job that calls a reusable workflow (jobs.<id>.uses), because its runner is chosen in the called workflow, which is not read; a workflow whose only step-running jobs are such calls is no finding, so a called workflow that runs only on amd64 is not seen from its caller."
     },
     {
+      "id": "arm64-runner-called-only-workflows-not-judged",
+      "description": "actionsqaci.arm64Runner does not judge a workflow whose only trigger is workflow_call, because its runner usually comes from the caller's inputs, which are not read; a called workflow that runs only on amd64 is seen only if its caller runs steps of its own."
+    },
+    {
       "id": "arm64-runner-job-condition-not-evaluated",
-      "description": "actionsqaci.arm64Runner does not read a job's or a step's if:. An arm64 job whose condition is false for every push, pull request and merge group (if: github.event_name == 'workflow_dispatch', say), or whose only visible step that runs code never runs, satisfies the check although no code change ever runs it on arm64. Whether a condition can be true for those events cannot be decided statically in general."
+      "description": "actionsqaci.arm64Runner does not read a job's or a step's if:. An arm64 job whose condition is false on every run, or whose only visible step that runs code never runs, satisfies the check although nothing ever runs it on arm64. Whether a condition can be true cannot be decided statically in general."
     },
     {
       "id": "arm64-runner-third-party-preparation-counts-as-code",

@@ -15,10 +15,10 @@ func pushed(jobs string) string { return "name: build\non: push\njobs:\n" + jobs
 // The key parts of the rule's message: what every finding says, what it adds when a runner could
 // not be read, and what it adds when an arm64 job may fail unseen.
 const (
-	saysNone       = "runs none of them on arm64"
+	saysNone       = "does not run on arm64"
 	saysUnread     = "could not be read"
 	saysContinuing = "continue-on-error"
-	saysHidden     = "job test runs on arm64 but its failure there is hidden"
+	saysHidden     = "its failure there is hidden"
 )
 
 // expectArm64 asserts the verdict of the rule on one workflow: no finding when it runs on arm64,
@@ -80,7 +80,7 @@ var (
 	greenReusableOnly = pushed(`  call:
     uses: ./.github/workflows/test.yml
 `)
-	greenScheduleOnly = `on:
+	redScheduleOnly = `on:
   schedule:
     - cron: "17 3 * * *"
 jobs:
@@ -97,6 +97,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9
+`)
+	redUbuntuSingle = pushed(`  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: go test ./...
 `)
 	redSelfHostedNoArch = pushed(`  test:
     runs-on: [self-hosted, linux]
@@ -133,10 +138,10 @@ func TestArm64RunnerFiresOnItsRedFixturesAndNotOnItsGreenOnes(t *testing.T) {
 		{"macos-latest", greenMacOS, true, ""},
 		{"a push workflow with no run or uses step", greenDocsOnly, true, ""},
 		{"reusable calls only", greenReusableOnly, true, ""},
-		{"a schedule only", greenScheduleOnly, true, ""},
-		{"ubuntu-latest only", redUbuntuOnly, false, "jobs test, lint"},
-		{"self-hosted with no arch label", redSelfHostedNoArch, false, "jobs test"},
-		{"a matrix with the arm entry excluded", redArmExcluded, false, "jobs test"},
+		{"a schedule only", redScheduleOnly, false, "job sweep"},
+		{"ubuntu-latest only", redUbuntuSingle, false, "job test"},
+		{"self-hosted with no arch label", redSelfHostedNoArch, false, "job test"},
+		{"a matrix with the arm entry excluded", redArmExcluded, false, "job test"},
 		{"an unresolvable fromJSON runner", redFromJSON, false, saysUnread},
 	}
 	for _, fixture := range fixtures {
@@ -145,35 +150,41 @@ func TestArm64RunnerFiresOnItsRedFixturesAndNotOnItsGreenOnes(t *testing.T) {
 	}
 }
 
-func TestArm64RunnerReportsOnceAtTheJobsKeyNamingTheWorkflowAndTheFix(t *testing.T) {
+func TestArm64RunnerReportsEachJobAtItsOwnKeyNamingTheJobAndTheFix(t *testing.T) {
 	got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: redUbuntuOnly})
-	expectArm64(t, "ubuntu-latest only", got, false, "build")
-	if len(got) != 1 {
-		return
+	if len(got) != 2 {
+		t.Fatalf("findings %v, want one for each of the two jobs", got)
 	}
-	f := got[0]
-	if f.Line != 3 || f.Col != 1 {
-		t.Errorf("at %d:%d, want 3:1 (the jobs key)", f.Line, f.Col)
-	}
-	for _, want := range []string{"build", workflow, "test", "lint", "ubuntu-24.04-arm", firstparty.Arm64Runner, record.Path, "no job or step"} {
-		if !strings.Contains(f.Message, want) {
-			t.Errorf("message %q lacks %q", f.Message, want)
+	for i, want := range []struct {
+		job  string
+		line int
+	}{{"test", 4}, {"lint", 8}} {
+		f := got[i]
+		if f.Line != want.line || f.Col != 3 {
+			t.Errorf("%s: at %d:%d, want %d:3 (the job's own key)", want.job, f.Line, f.Col, want.line)
 		}
-	}
-	if strings.Contains(f.Message, saysUnread) || strings.Contains(f.Message, saysContinuing) {
-		t.Errorf("message %q speaks of a runner it read, or of continue-on-error it does not have", f.Message)
+		for _, mention := range []string{"job " + want.job + " ", "ubuntu-24.04-arm", firstparty.Arm64Runner, record.Path, "this path and this job"} {
+			if !strings.Contains(f.Message, mention) {
+				t.Errorf("%s: message %q lacks %q", want.job, f.Message, mention)
+			}
+		}
+		if strings.Contains(f.Message, saysUnread) || strings.Contains(f.Message, saysContinuing) {
+			t.Errorf("%s: message %q speaks of a runner it read, or of continue-on-error it does not have", want.job, f.Message)
+		}
 	}
 }
 
 func TestArm64RunnerSaysWhichJobsRunnerCannotBeRead(t *testing.T) {
 	got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: redFromJSON})
-	expectArm64(t, "fromJSON", got, false, "runner of job test could not be read")
+	expectArm64(t, "fromJSON", got, false, "runner could not be read")
 	if len(got) == 1 && !strings.Contains(got[0].Message, "exception") {
 		t.Errorf("message %q does not say that an exception declares it", got[0].Message)
 	}
 }
 
-func TestArm64RunnerJudgesOnlyWorkflowsThatACodeChangeStarts(t *testing.T) {
+// Every workflow is judged whatever starts it, scheduled and manual ones included, except one only
+// another workflow calls (its runner comes from the caller) and one with nothing to judge.
+func TestArm64RunnerJudgesEveryWorkflowButOneOnlyAnotherCalls(t *testing.T) {
 	job := "jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
 	cases := map[string]struct {
 		on    string
@@ -185,11 +196,12 @@ func TestArm64RunnerJudgesOnlyWorkflowsThatACodeChangeStarts(t *testing.T) {
 		"pull_request_target":    {"on:\n  pull_request_target:\n    types: [opened]\n", true},
 		"merge_group":            {"on:\n  merge_group:\n", true},
 		"push among others":      {"on:\n  workflow_dispatch:\n  push:\n    branches: [main]\n", true},
-		"workflow_call":          {"on: workflow_call\n", false},
-		"workflow_dispatch":      {"on: workflow_dispatch\n", false},
-		"release":                {"on:\n  release:\n    types: [published]\n", false},
-		"schedule and dispatch":  {"on:\n  schedule:\n    - cron: \"5 4 * * *\"\n  workflow_dispatch:\n", false},
-		"workflow_run":           {"on:\n  workflow_run:\n    workflows: [CI]\n", false},
+		"workflow_dispatch":      {"on: workflow_dispatch\n", true},
+		"release":                {"on:\n  release:\n    types: [published]\n", true},
+		"schedule and dispatch":  {"on:\n  schedule:\n    - cron: \"5 4 * * *\"\n  workflow_dispatch:\n", true},
+		"workflow_run":           {"on:\n  workflow_run:\n    workflows: [CI]\n", true},
+		"called and dispatched":  {"on:\n  workflow_call:\n  workflow_dispatch:\n", true},
+		"workflow_call only":     {"on: workflow_call\n", false},
 		"no trigger at all":      {"", false},
 		"no jobs":                {"on: push\njobs: {}\n", false},
 		"jobs that are no table": {"on: push\njobs: []\n", false},
@@ -200,7 +212,7 @@ func TestArm64RunnerJudgesOnlyWorkflowsThatACodeChangeStarts(t *testing.T) {
 			text = c.on
 		}
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: text})
-		expectArm64(t, name, got, !c.fires, "jobs test")
+		expectArm64(t, name, got, !c.fires, "job test")
 	}
 }
 
@@ -222,20 +234,20 @@ func TestArm64RunnerReadsTheRunnerLabelsGitHubAndSelfHostedRunnersUse(t *testing
 		"macos-14-xlarge":                     {"macos-14-xlarge", true, ""},
 		"macos-15-xlarge":                     {"macos-15-xlarge", true, ""},
 		"macos-latest-xlarge":                 {"macos-latest-xlarge", true, ""},
-		"macos-15-intel":                      {"macos-15-intel", false, "jobs test"},
-		"macos-14-large":                      {"macos-14-large", false, "jobs test"},
-		"macos-latest-large":                  {"macos-latest-large", false, "jobs test"},
-		"macos-13":                            {"macos-13", false, "jobs test"},
-		"ubuntu-latest":                       {"ubuntu-latest", false, "jobs test"},
-		"windows-latest":                      {"windows-latest", false, "jobs test"},
-		"a label that merely holds arm":       {"armada-builder", false, "jobs test"},
-		"self-hosted alone":                   {"self-hosted", false, "jobs test"},
+		"macos-15-intel":                      {"macos-15-intel", false, "job test"},
+		"macos-14-large":                      {"macos-14-large", false, "job test"},
+		"macos-latest-large":                  {"macos-latest-large", false, "job test"},
+		"macos-13":                            {"macos-13", false, "job test"},
+		"ubuntu-latest":                       {"ubuntu-latest", false, "job test"},
+		"windows-latest":                      {"windows-latest", false, "job test"},
+		"a label that merely holds arm":       {"armada-builder", false, "job test"},
+		"self-hosted alone":                   {"self-hosted", false, "job test"},
 		"self-hosted aarch64":                 {"[self-hosted, aarch64]", true, ""},
 		"self-hosted arm64":                   {"[self-hosted, linux, arm64]", true, ""},
-		"self-hosted x64":                     {"[self-hosted, linux, x64]", false, "jobs test"},
+		"self-hosted x64":                     {"[self-hosted, linux, x64]", false, "job test"},
 		"a group with an arm64 label":         {"{group: builders, labels: [self-hosted, ARM64]}", true, ""},
-		"a group with no arch label":          {"{group: builders, labels: self-hosted}", false, "jobs test"},
-		"a group with no labels":              {"{group: builders}", false, "jobs test"},
+		"a group with no arch label":          {"{group: builders, labels: self-hosted}", false, "job test"},
+		"a group with no labels":              {"{group: builders}", false, "job test"},
 		"a group label from the matrix":       {"{group: builders, labels: [\"${{ matrix.arch }}\"]}", true, ""},
 		"a group single label from matrix":    {"{group: builders, labels: \"${{ matrix.arch }}\"}", true, ""},
 		"a group label of no matrix key":      {"{group: builders, labels: [\"${{ matrix.os }}\"]}", false, saysUnread},
@@ -267,10 +279,10 @@ func TestArm64RunnerResolvesAMatrixAsGitHubExpandsIt(t *testing.T) {
 		mention string
 	}{
 		"a plain list":               {matrix("        os: [ubuntu-latest, ubuntu-24.04-arm]\n"), true, ""},
-		"no arm value":               {matrix("        os: [ubuntu-latest, windows-latest]\n"), false, "jobs test"},
+		"no arm value":               {matrix("        os: [ubuntu-latest, windows-latest]\n"), false, "job test"},
 		"arm added by include":       {matrix("        os: [ubuntu-latest]\n        include:\n          - os: ubuntu-24.04-arm\n"), true, ""},
 		"include alone":              {matrix("        include:\n          - os: macos-15\n          - os: ubuntu-latest\n"), true, ""},
-		"arm excluded with its pair": {matrix("        os: [ubuntu-latest, ubuntu-24.04-arm]\n        go: ['1.24']\n        exclude:\n          - os: ubuntu-24.04-arm\n            go: '1.24'\n"), false, "jobs test"},
+		"arm excluded with its pair": {matrix("        os: [ubuntu-latest, ubuntu-24.04-arm]\n        go: ['1.24']\n        exclude:\n          - os: ubuntu-24.04-arm\n            go: '1.24'\n"), false, "job test"},
 		"arm excluded for one value": {matrix("        os: [ubuntu-latest, ubuntu-24.04-arm]\n        go: ['1.24', '1.25']\n        exclude:\n          - os: ubuntu-24.04-arm\n            go: '1.24'\n"), true, ""},
 		"an exclude that matches no": {matrix("        os: [ubuntu-latest, ubuntu-24.04-arm]\n        exclude:\n          - os: ubuntu-24.04-arm\n            go: '1.24'\n"), true, ""},
 		"a label set as a value":     {matrix("        os:\n          - [self-hosted, x64]\n          - [self-hosted, arm64]\n"), true, ""},
@@ -283,13 +295,13 @@ func TestArm64RunnerResolvesAMatrixAsGitHubExpandsIt(t *testing.T) {
 		"another key unknown":        {matrix("        os: [ubuntu-latest, ubuntu-24.04-arm]\n        go: ${{ fromJSON(inputs.go) }}\n"), true, ""},
 
 		"a field of a matrix value":           {runsOn("${{ matrix.platform.runner }}", platforms), true, ""},
-		"a field with no arm value":           {runsOn("${{ matrix.platform.runner }}", amd64Platforms), false, "jobs test"},
+		"a field with no arm value":           {runsOn("${{ matrix.platform.runner }}", amd64Platforms), false, "job test"},
 		"a field added by include":            {runsOn("${{ matrix.platform.runner }}", amd64Platforms+"        include:\n          - platform: {runner: ubuntu-24.04-arm, target: aarch64}\n"), true, ""},
 		"a field written as an index":         {runsOn("${{ matrix['platform']['runner'] }}", platforms), true, ""},
 		"a field of a value with no such key": {runsOn("${{ matrix.platform.os }}", platforms), false, saysUnread},
 		"a field of a plain value":            {runsOn("${{ matrix.os.name }}", "        os: [ubuntu-24.04-arm]\n"), false, saysUnread},
 		"a key written as an index":           {runsOn("${{ matrix['os'] }}", "        os: [ubuntu-latest, ubuntu-24.04-arm]\n"), true, ""},
-		"an index with no arm value":          {runsOn("${{ matrix['os'] }}", "        os: [ubuntu-latest]\n"), false, "jobs test"},
+		"an index with no arm value":          {runsOn("${{ matrix['os'] }}", "        os: [ubuntu-latest]\n"), false, "job test"},
 	}
 	for name, c := range cases {
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
@@ -297,7 +309,7 @@ func TestArm64RunnerResolvesAMatrixAsGitHubExpandsIt(t *testing.T) {
 	}
 }
 
-func TestArm64RunnerAsksOnlyOneStepRunningJobToRunOnArm64(t *testing.T) {
+func TestArm64RunnerAsksEveryStepRunningJobToRunOnArm64(t *testing.T) {
 	text := pushed(`  lint:
     runs-on: ubuntu-latest
     steps:
@@ -307,7 +319,22 @@ func TestArm64RunnerAsksOnlyOneStepRunningJobToRunOnArm64(t *testing.T) {
     steps:
       - run: make test
 `)
-	expectArm64(t, "one job on arm64", runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: text}), true, "")
+	got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: text})
+	expectArm64(t, "one job on arm64 and one not", got, false, "job lint")
+	if len(got) == 1 && strings.Contains(got[0].Message, "job test") {
+		t.Errorf("message %q names the job that does run on arm64", got[0].Message)
+	}
+
+	both := pushed(`  lint:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - run: make lint
+  test:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - run: make test
+`)
+	expectArm64(t, "both jobs on arm64", runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: both}), true, "")
 
 	stepless := pushed(`  label:
     runs-on: ubuntu-24.04-arm
@@ -317,7 +344,7 @@ func TestArm64RunnerAsksOnlyOneStepRunningJobToRunOnArm64(t *testing.T) {
     steps:
       - run: make test
 `)
-	expectArm64(t, "an arm64 job that runs no step", runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: stepless}), false, "jobs test")
+	expectArm64(t, "an arm64 job that runs no step", runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: stepless}), false, "job test")
 
 	mixed := pushed(`  call:
     uses: ./.github/workflows/test.yml
@@ -326,9 +353,9 @@ func TestArm64RunnerAsksOnlyOneStepRunningJobToRunOnArm64(t *testing.T) {
     steps:
       - run: make test
 `)
-	got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: mixed})
-	expectArm64(t, "a reusable call beside an amd64 job", got, false, "jobs test")
-	if len(got) == 1 && strings.Contains(got[0].Message, "call") {
+	got = runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: mixed})
+	expectArm64(t, "a reusable call beside an amd64 job", got, false, "job test")
+	if len(got) == 1 && strings.Contains(got[0].Message, "job call") {
 		t.Errorf("message %q names the reusable call, which is not judged here", got[0].Message)
 	}
 }
@@ -349,8 +376,8 @@ func TestArm64RunnerDoesNotCountAnArm64JobThatMayFailUnseen(t *testing.T) {
 		"continue-on-error true":             {job("    continue-on-error: true\n"), false},
 		"continue-on-error from the matrix":  {job("    continue-on-error: ${{ matrix.runner == 'ubuntu-24.04-arm' }}\n"), false},
 		"continue-on-error from an input":    {job("    continue-on-error: ${{ inputs.experimental }}\n"), false},
-		"continue-on-error on another job":   {job("") + "  lint:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n    steps:\n      - run: make lint\n", true},
-		"an arm64 job that may fail, beside": {job("    continue-on-error: true\n") + "  build:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: make\n", true},
+		"continue-on-error on another job":   {job("") + "  call:\n    uses: ./.github/workflows/lint.yml\n    continue-on-error: true\n", true},
+		"an arm64 job that may fail, beside": {job("    continue-on-error: true\n") + "  build:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: make\n", false},
 	}
 	for name, c := range cases {
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
@@ -433,7 +460,7 @@ func TestArm64RunnerExpandsAListMatrixValueWrittenAsOneLabel(t *testing.T) {
 		"a list label beside another":  {job("[[linux, arm64]]", "[self-hosted, \"${{ matrix.l }}\"]"), true, ""},
 		"a group label":                {job("[[self-hosted, arm64]]", "{group: builders, labels: \"${{ matrix.l }}\"}"), true, ""},
 		"a group list label":           {job("[[self-hosted, arm64]]", "{group: builders, labels: [\"${{ matrix.l }}\"]}"), true, ""},
-		"a list of no arm64 label":     {job("[[self-hosted, x64]]", "[\"${{ matrix.l }}\"]"), false, "jobs test"},
+		"a list of no arm64 label":     {job("[[self-hosted, x64]]", "[\"${{ matrix.l }}\"]"), false, "job test"},
 		"a mapping as a label":         {job("[{arch: arm64}]", "[\"${{ matrix.l }}\"]"), false, saysUnread},
 		"a nested list as a label":     {job("[[[arm64]]]", "[\"${{ matrix.l }}\"]"), false, saysUnread},
 		"a mapping in a group's label": {job("[{arch: arm64}]", "{group: builders, labels: \"${{ matrix.l }}\"}"), false, saysUnread},
@@ -463,7 +490,7 @@ func TestArm64RunnerCountsASelfHostedRunnerOnlyByItsArchitectureLabel(t *testing
 	for name, c := range cases {
 		text := pushed("  test:\n    strategy:\n      matrix:\n        arch: [arm64]\n    runs-on: " + c.runsOn + "\n    steps:\n      - run: make test\n")
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: text})
-		expectArm64(t, name, got, c.arm, "jobs test")
+		expectArm64(t, name, got, c.arm, "job test")
 	}
 }
 
@@ -545,8 +572,8 @@ func TestArm64RunnerKeepsEachStandaloneIncludeAsItsOwnCombination(t *testing.T) 
 		"a second include with another runner":            {matrix("        os: [linux]\n        runner: [ubuntu-24.04]\n        include:\n          - {os: other, runner: ubuntu-24.04-arm}\n          - {os: other, runner: ubuntu-24.04}\n", "${{ matrix.runner }}"), true, ""},
 		"an absent experimental key is false":             {matrix("        os: [ubuntu-24.04]\n        go: ['1']\n        include:\n          - os: ubuntu-24.04-arm\n          - {os: ubuntu-24.04-arm, go: '2'}\n", "${{ matrix.os }}"), true, ""},
 		"only an experimental arm64 include":              {matrix("        os: [ubuntu-24.04]\n        include:\n          - {os: ubuntu-24.04-arm, experimental: true}\n", "${{ matrix.os }}"), false, saysHidden},
-		"an unknown include beside amd64":                 {matrix("        os: [ubuntu-24.04]\n        include: ${{ fromJSON(inputs.include) }}\n", "${{ matrix.os }}"), false, "runner of job test could not be read"},
-		"an include item that is an expression":           {matrix("        os: [ubuntu-24.04]\n        include:\n          - ${{ fromJSON(inputs.one) }}\n", "${{ matrix.os }}"), false, "runner of job test could not be read"},
+		"an unknown include beside amd64":                 {matrix("        os: [ubuntu-24.04]\n        include: ${{ fromJSON(inputs.include) }}\n", "${{ matrix.os }}"), false, "runner could not be read"},
+		"an include item that is an expression":           {matrix("        os: [ubuntu-24.04]\n        include:\n          - ${{ fromJSON(inputs.one) }}\n", "${{ matrix.os }}"), false, "runner could not be read"},
 	}
 	for name, c := range cases {
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
@@ -571,7 +598,7 @@ func TestArm64RunnerFollowsAnIncludeThatOverwritesAnEarlierOne(t *testing.T) {
 	}
 	for name, c := range cases {
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
-		expectArm64(t, name, got, c.arm, "jobs test")
+		expectArm64(t, name, got, c.arm, "job test")
 	}
 }
 
