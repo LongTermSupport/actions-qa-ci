@@ -10,14 +10,19 @@
   `run:` or `uses:` step), must run at least one such job on an arm64 runner. The check does not
   tell whether the steps build or test anything, so a labeler, a Pages deploy or an upload-only
   release is judged too.
-  - arm64 runners: a GitHub-hosted label ending in `-arm`; `macos-14`, `macos-15`, `macos-26`,
-    `macos-latest` or a `macos-*-xlarge` label (`-large` and `-intel` are Intel); or a self-hosted
-    or group label `arm64` or `aarch64`.
-  - A matrix reference in `runs-on`, a `runs-on` list or a group's `labels` (`matrix.<key>`,
-    `matrix['<key>']`, or a field such as `matrix.platform.runner`) is read from the matrix with
-    its `include` and `exclude` entries. A runner that cannot be read is not arm64, and the finding
-    says so.
-  - An arm64 job with `continue-on-error` does not count, because its failure is hidden.
+  - arm64 runners: a label `arm64` or `aarch64`, the only way a `self-hosted` runner counts; and,
+    for a runner without `self-hosted`, a GitHub-hosted label ending in `-arm`, or `macos-14`,
+    `macos-15`, `macos-26`, `macos-latest` or a `macos-*-xlarge` label (`-large` and `-intel` are
+    Intel).
+  - The matrix is expanded into its combinations as GitHub does, with its `include` and `exclude`
+    entries, and each combination is judged by itself. A matrix reference in `runs-on`, a `runs-on`
+    list or a group's `labels` (`matrix.<key>`, `matrix['<key>']`, or a field such as
+    `matrix.platform.runner`) is read in the combination; a list value written as one label stands
+    for its labels. A runner that cannot be read is not arm64, and the finding says so.
+  - An arm64 combination counts only when its failure is visible: neither the job's
+    `continue-on-error` nor that of every step that runs code may be true in it.
+    `${{ matrix.<key> }}` is read in the combination, so an amd64-only experimental leg does not
+    stop the arm64 legs counting.
   - A workflow that builds and tests nothing, or must not run on arm64, takes an exception for the
     identifier in `.github/actions-qa-ci.yml` stating why, by `path` or for the whole repository.
     The exception names no `job` or `step`: one that does matches nothing and is reported stale.

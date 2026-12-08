@@ -67,12 +67,8 @@
       "description": "actionsqaci.arm64Runner does not judge a job that calls a reusable workflow (jobs.<id>.uses), because its runner is chosen in the called workflow, which is not read; a workflow whose only step-running jobs are such calls is no finding, so a called workflow that runs only on amd64 is not seen from its caller."
     },
     {
-      "id": "arm64-runner-include-overwrite-not-followed",
-      "description": "actionsqaci.arm64Runner adds the runner of every matrix include entry to the runners a job may take. An include that overwrites a runner an earlier include added is not followed, so the overwritten runner is still counted, and an arm64 runner overwritten that way can satisfy the check."
-    },
-    {
       "id": "arm64-runner-job-condition-not-evaluated",
-      "description": "actionsqaci.arm64Runner does not read a job's if:. An arm64 job whose condition is false for every push, pull request and merge group (if: github.event_name == 'workflow_dispatch', say) satisfies the check although no code change ever runs it on arm64. Whether a condition can be true for those events cannot be decided statically in general."
+      "description": "actionsqaci.arm64Runner does not read a job's or a step's if:. An arm64 job whose condition is false for every push, pull request and merge group (if: github.event_name == 'workflow_dispatch', say), or whose only visible step that runs code never runs, satisfies the check although no code change ever runs it on arm64. Whether a condition can be true for those events cannot be decided statically in general."
     },
     {
       "id": "release-sbom-absent",

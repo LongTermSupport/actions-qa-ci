@@ -12,25 +12,37 @@ A push filtered to tags is still a push, and is judged.
 
 A runner is arm64 when one of its labels, compared without regard to case, is:
 
-- a GitHub-hosted arm64 label, which ends in `-arm` (`ubuntu-24.04-arm`, `ubuntu-22.04-arm`,
-  `windows-11-arm`);
-- `macos-14`, `macos-15`, `macos-26` or `macos-latest`, or a larger macOS label ending in
-  `-xlarge` (`macos-14-xlarge`, `macos-15-xlarge`, `macos-latest-xlarge`): Apple silicon. A
-  `-large` or `-intel` label is Intel;
 - `arm64` or `aarch64`, the label a self-hosted runner or a runner group names its architecture
-  with. `self-hosted` alone, or with only an operating-system label, is not arm64.
+  with. This is the only way a runner whose labels include `self-hosted` counts: `self-hosted`
+  alone, with only an operating-system label, or with a label that merely ends in `-arm` or names
+  macOS, is not arm64.
+- for a runner without `self-hosted`, a GitHub-hosted arm64 label, which ends in `-arm`
+  (`ubuntu-24.04-arm`, `ubuntu-22.04-arm`, `windows-11-arm`);
+- for a runner without `self-hosted`, `macos-14`, `macos-15`, `macos-26` or `macos-latest`, or a
+  larger macOS label ending in `-xlarge` (`macos-14-xlarge`, `macos-15-xlarge`,
+  `macos-latest-xlarge`): Apple silicon. A `-large` or `-intel` label is Intel.
 
-An arm64 job with `continue-on-error` that is not plainly `false` (`true`, or an expression such
-as `${{ matrix.experimental }}`) does not count: its failure would be hidden, so arm64 would not
-be tested.
+The matrix is expanded as GitHub expands it, into combinations: every combination of the matrix's
+keys, less each combination an `exclude` entry matches in every key it names; then each `include`
+entry is added to every combination whose original values it leaves as they are (changing a value
+an earlier include added, if it names one), or becomes a combination of its own when it fits none.
+A matrix of `include` entries alone runs each as its own combination. Each combination is judged
+by itself:
 
-A matrix reference in `runs-on`, in a label of a `runs-on` list, or in the `labels` of a group is
-read from the matrix as GitHub expands it: every combination of the matrix's keys, less each
-combination an `exclude` entry matches in every key it names, with the key's value in each
-`include` entry added. `matrix.<key>` and `matrix['<key>']` are read, and so is a field of a value
-that is a mapping (`matrix.platform.runner`, `matrix['platform']['runner']`). A runner that
-cannot be read that way (an expression on `inputs`, a `fromJSON`, a matrix that is itself an
-expression, a field a value does not have) is not taken to be arm64, and the finding says so.
+- A matrix reference in `runs-on`, in a label of a `runs-on` list, or in the `labels` of a group
+  is read in the combination. `matrix.<key>` and `matrix['<key>']` are read, and so is a field of a
+  value that is a mapping (`matrix.platform.runner`, `matrix['platform']['runner']`). A value that
+  is a list, written where one label goes, stands for its labels.
+- A combination on arm64 counts only when its failure is visible. The job's `continue-on-error`,
+  and on each step that runs code its own `continue-on-error`, may hide it: absent or plainly
+  `false` it does not; `${{ matrix.<key> }}` is read in the combination, and does not when the
+  value there is `false` (or the key is absent from a matrix whose includes are all known); any
+  other value, `true` or an expression, may. A combination counts when the job's does not hide its
+  failure and at least one of its steps that run code does not either.
+
+A runner that cannot be read (an expression on `inputs`, a `fromJSON`, a matrix that is itself an
+expression, a key or field a combination does not have, a value that is neither a label nor a list
+of labels) is not taken to be arm64, and the finding says so.
 
 One finding is reported for the workflow, at its `jobs:` key, naming the workflow and its
 step-running jobs.
@@ -97,7 +109,6 @@ runners" (<https://docs.github.com/en/actions/reference/runners/larger-runners>)
 is expanded as "Running variations of jobs in a workflow" describes
 (<https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations>).
 What is not read is declared in `dbf.json`: a job that calls a reusable workflow, whose runner is
-chosen in the called workflow (`arm64-runner-reusable-calls-not-judged`); an include that
-overwrites another include's runner (`arm64-runner-include-overwrite-not-followed`); and a job's
+chosen in the called workflow (`arm64-runner-reusable-calls-not-judged`); and a job's or a step's
 `if:`, so an arm64 job that no push or pull request runs still counts
 (`arm64-runner-job-condition-not-evaluated`).

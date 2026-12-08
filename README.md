@@ -247,9 +247,10 @@ entry states its reason and must name a tracked file. Each page says what is rea
 
 `actionsqaci.arm64Runner` holds code to arm64: a workflow that a push, a pull request or a merge
 group starts, and that has a job running a `run:` or `uses:` step, runs at least one such job on
-an arm64 runner (a `-arm` GitHub-hosted label, an Apple-silicon `macos-*` label, or a self-hosted
-or group label `arm64` or `aarch64`, read through a `matrix` as GitHub expands it). An arm64 job
-with `continue-on-error` does not count. The check does not tell whether the steps build or test
+an arm64 runner (a label `arm64` or `aarch64`, the only way a self-hosted runner counts, or a
+`-arm` GitHub-hosted label or an Apple-silicon `macos-*` label, read through each combination of a
+`matrix` as GitHub expands it). An arm64 combination whose failure `continue-on-error` may hide,
+on the job or on every step that runs code, does not count. The check does not tell whether the steps build or test
 anything, so a workflow that builds and tests nothing, or one that must not run on arm64, opts out
 with an exception for that identifier in the record, by path and naming no job, stating why.
 

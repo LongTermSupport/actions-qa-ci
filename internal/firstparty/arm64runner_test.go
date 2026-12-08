@@ -356,6 +356,128 @@ func TestArm64RunnerDoesNotCountAnArm64JobThatMayFailUnseen(t *testing.T) {
 	}
 }
 
+// A continue-on-error read from the matrix is read for each combination, with the runner of that
+// combination: the job counts when an arm64 combination fails visibly.
+func TestArm64RunnerReadsAMatrixContinueOnErrorForEachCombination(t *testing.T) {
+	job := func(matrix, continueOnError string) string {
+		return pushed("  test:\n    strategy:\n      matrix:\n" + matrix + "    runs-on: ${{ matrix.runner }}\n" +
+			"    continue-on-error: " + continueOnError + "\n    steps:\n      - run: make test\n")
+	}
+	both := "        runner: [ubuntu-24.04, ubuntu-24.04-arm]\n"
+	cases := map[string]struct {
+		text string
+		arm  bool
+	}{
+		"an amd64 nightly leg may fail": {job(both+"        toolchain: [stable]\n        experimental: [false]\n        include:\n          - {runner: ubuntu-24.04, toolchain: nightly, experimental: true}\n", "${{ matrix.experimental }}"), true},
+		"the arm64 leg may fail":        {job(both+"        include:\n          - {runner: ubuntu-24.04-arm, experimental: true}\n", "${{ matrix.experimental }}"), false},
+		"every leg may fail":            {job(both+"        experimental: [true]\n", "${{ matrix.experimental }}"), false},
+		"the key is on no leg":          {job(both, "${{ matrix.experimental }}"), true},
+		"the key on an unknown include": {job(both+"        include: ${{ fromJSON(inputs.include) }}\n", "${{ matrix.experimental }}"), false},
+		"the key has unknown values":    {job(both+"        experimental: ${{ fromJSON(inputs.experimental) }}\n", "${{ matrix.experimental }}"), false},
+		"a written index":               {job(both+"        experimental: [false]\n", "${{ matrix['experimental'] }}"), true},
+		"another expression":            {job(both+"        experimental: [false]\n", "${{ !matrix.experimental }}"), false},
+	}
+	for name, c := range cases {
+		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
+		expectArm64(t, name, got, c.arm, "job test runs on arm64 but has "+saysContinuing)
+	}
+}
+
+// A step that may fail unseen hides an arm64 failure as the job's continue-on-error does: an arm64
+// job counts only when one of its steps that run code fails visibly.
+func TestArm64RunnerReadsTheContinueOnErrorOfTheStepsThatRunCode(t *testing.T) {
+	job := func(steps string) string {
+		return pushed("  test:\n    strategy:\n      matrix:\n        runner: [ubuntu-24.04, ubuntu-24.04-arm]\n        flaky: [false]\n" +
+			"    runs-on: ${{ matrix.runner }}\n    steps:\n" + steps)
+	}
+	cases := map[string]struct {
+		text string
+		arm  bool
+	}{
+		"the only step may fail":           {job("      - run: make test\n        continue-on-error: true\n"), false},
+		"every step may fail":              {job("      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b\n        continue-on-error: true\n      - run: make test\n        continue-on-error: true\n"), false},
+		"one step fails visibly":           {job("      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b\n      - run: make test\n        continue-on-error: true\n"), true},
+		"a step false":                     {job("      - run: make test\n        continue-on-error: false\n"), true},
+		"a step from a false matrix key":   {job("      - run: make test\n        continue-on-error: ${{ matrix.flaky }}\n"), true},
+		"a step from an expression":        {job("      - run: make test\n        continue-on-error: ${{ inputs.flaky }}\n"), false},
+		"a visible step that runs no code": {job("      - name: note\n      - run: make test\n        continue-on-error: true\n"), false},
+	}
+	for name, c := range cases {
+		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
+		expectArm64(t, name, got, c.arm, "job test runs on arm64 but has "+saysContinuing)
+	}
+}
+
+// A matrix value that is a list, written where one label goes, stands for its labels; one that is
+// neither a label nor a list of labels cannot be read.
+func TestArm64RunnerExpandsAListMatrixValueWrittenAsOneLabel(t *testing.T) {
+	job := func(values, runsOn string) string {
+		return pushed("  test:\n    strategy:\n      matrix:\n        l: " + values + "\n    runs-on: " + runsOn + "\n    steps:\n      - run: make test\n")
+	}
+	cases := map[string]struct {
+		text    string
+		arm     bool
+		mention string
+	}{
+		"a list label":                 {job("[[self-hosted, arm64]]", "[\"${{ matrix.l }}\"]"), true, ""},
+		"a list label beside another":  {job("[[linux, arm64]]", "[self-hosted, \"${{ matrix.l }}\"]"), true, ""},
+		"a group label":                {job("[[self-hosted, arm64]]", "{group: builders, labels: \"${{ matrix.l }}\"}"), true, ""},
+		"a group list label":           {job("[[self-hosted, arm64]]", "{group: builders, labels: [\"${{ matrix.l }}\"]}"), true, ""},
+		"a list of no arm64 label":     {job("[[self-hosted, x64]]", "[\"${{ matrix.l }}\"]"), false, "jobs test"},
+		"a mapping as a label":         {job("[{arch: arm64}]", "[\"${{ matrix.l }}\"]"), false, saysUnread},
+		"a nested list as a label":     {job("[[[arm64]]]", "[\"${{ matrix.l }}\"]"), false, saysUnread},
+		"a mapping in a group's label": {job("[{arch: arm64}]", "{group: builders, labels: \"${{ matrix.l }}\"}"), false, saysUnread},
+	}
+	for name, c := range cases {
+		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
+		expectArm64(t, name, got, c.arm, c.mention)
+	}
+}
+
+// A self-hosted runner counts only through its architecture label: a hosted label's shape on a
+// self-hosted runner says nothing about its architecture.
+func TestArm64RunnerCountsASelfHostedRunnerOnlyByItsArchitectureLabel(t *testing.T) {
+	cases := map[string]struct {
+		runsOn string
+		arm    bool
+	}{
+		"a self-hosted -arm label":            {"[self-hosted, my-arm]", false},
+		"a self-hosted macos label":           {"[self-hosted, macos-14]", false},
+		"a self-hosted xlarge label":          {"[Self-Hosted, macos-14-xlarge]", false},
+		"a self-hosted arm64 label":           {"[self-hosted, my-arm, arm64]", true},
+		"a self-hosted group -arm label":      {"{group: builders, labels: [self-hosted, linux-arm]}", false},
+		"a hosted group -arm label":           {"{group: larger, labels: [ubuntu-24.04-arm]}", true},
+		"a hosted list -arm label":            {"[ubuntu-24.04-arm]", true},
+		"a self-hosted label from the matrix": {"[self-hosted, \"${{ matrix.arch }}\"]", true},
+	}
+	for name, c := range cases {
+		text := pushed("  test:\n    strategy:\n      matrix:\n        arch: [arm64]\n    runs-on: " + c.runsOn + "\n    steps:\n      - run: make test\n")
+		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: text})
+		expectArm64(t, name, got, c.arm, "jobs test")
+	}
+}
+
+// An include merges into every combination whose original values it matches, and may overwrite a
+// value an earlier include added, as GitHub expands it.
+func TestArm64RunnerFollowsAnIncludeThatOverwritesAnEarlierOne(t *testing.T) {
+	matrix := func(includes string) string {
+		return pushed("  test:\n    strategy:\n      matrix:\n        os: [linux]\n        include:\n" + includes +
+			"    runs-on: ${{ matrix.runner }}\n    steps:\n      - run: make test\n")
+	}
+	cases := map[string]struct {
+		text string
+		arm  bool
+	}{
+		"arm64 overwritten by amd64": {matrix("          - {os: linux, runner: ubuntu-24.04-arm}\n          - {os: linux, runner: ubuntu-24.04}\n"), false},
+		"amd64 overwritten by arm64": {matrix("          - {os: linux, runner: ubuntu-24.04}\n          - {os: linux, runner: ubuntu-24.04-arm}\n"), true},
+		"a second combination":       {matrix("          - {os: linux, runner: ubuntu-24.04}\n          - {os: windows, runner: windows-11-arm}\n"), true},
+	}
+	for name, c := range cases {
+		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
+		expectArm64(t, name, got, c.arm, "jobs test")
+	}
+}
+
 func TestArm64RunnerLeavesAWorkflowThatIsNotYAMLToTheSyntaxCheck(t *testing.T) {
 	for _, text := range []string{"on: [\n", "- a list\n", ""} {
 		if got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: text}); len(got) != 0 {

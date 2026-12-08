@@ -53,12 +53,20 @@ var matrixSegment = regexp.MustCompile(`\.\s*([A-Za-z_][A-Za-z0-9_-]*)|\[\s*'([^
 // of one matrix, so a matrix larger than this is not read.
 const maxCombinations = 4096
 
-// armLabel says whether one runner label names an arm64 runner.
-func armLabel(label string) bool {
-	label = strings.ToLower(strings.TrimSpace(label))
+// armLabels says whether a runner's labels name an arm64 runner. A self-hosted runner names its
+// architecture with arm64 or aarch64 and nothing else counts for it; a GitHub-hosted label counts
+// when it ends in -arm or is an Apple-silicon macOS label.
+func armLabels(labels []string) bool {
+	lower := make([]string, len(labels))
+	for i, label := range labels {
+		lower[i] = strings.ToLower(strings.TrimSpace(label))
+	}
+	hosted := !slices.Contains(lower, "self-hosted")
 
-	return strings.HasSuffix(label, "-arm") || slices.Contains(armHostedMacOS, label) ||
-		armHostedMacOSXLarge.MatchString(label) || slices.Contains(armArchLabels, label)
+	return slices.ContainsFunc(lower, func(label string) bool {
+		return slices.Contains(armArchLabels, label) || (hosted && (strings.HasSuffix(label, "-arm") ||
+			slices.Contains(armHostedMacOS, label) || armHostedMacOSXLarge.MatchString(label)))
+	})
 }
 
 // matrixPath is the key and the fields a matrix reference names, or nil when the text is not one.
@@ -75,22 +83,34 @@ func matrixPath(text string) []string {
 	return path
 }
 
-// mayFailUnseen says whether a job's failure is hidden from the run: it has a continue-on-error
-// that is not plainly false (true, or an expression that may be true).
-func mayFailUnseen(job *yaml.Node) bool {
-	key, value := entry(job, "continue-on-error")
-	if key == nil {
-		return false
+// leg is one combination of a job's matrix, as GitHub expands it: each key's value, nil for a
+// value that is an expression and so not known.
+type leg map[string]*yaml.Node
+
+// legs are the combinations a job runs as. complete says every key of every combination is known:
+// no include is an expression, so a key missing from a combination is truly absent there.
+type legs struct {
+	combinations []leg
+	complete     bool
+}
+
+// lookup is the value a matrix reference takes in a leg, or nil when the leg has no such key or
+// field, or the value is not known.
+func (l leg) lookup(path []string) *yaml.Node {
+	value := l[path[0]]
+	for _, field := range path[1:] {
+		_, value = entry(value, field)
 	}
 
-	return value == nil || value.Kind != yaml.ScalarNode || strings.TrimSpace(value.Value) != "false"
+	return resolve(value)
 }
 
 // CheckArm64Runner is the check on one workflow that a push, a pull request or a merge queue
 // starts: a finding at its jobs key when it has a job that runs steps (a run: or a uses: step)
-// and none of those jobs runs on an arm64 runner. An arm64 job that may fail unseen
-// (continue-on-error) does not count. A job that calls a reusable workflow is not judged, because
-// its runner is chosen in the called workflow.
+// and none of those jobs runs on an arm64 runner with its failure visible. A combination of the
+// matrix that runs on arm64 does not count when continue-on-error, on the job or on every step
+// that runs code, may hide its failure. A job that calls a reusable workflow is not judged,
+// because its runner is chosen in the called workflow.
 func CheckArm64Runner(file string) ([]finding.Finding, error) {
 	top, err := readWorkflow(file)
 	if err != nil || top == nil {
@@ -112,12 +132,12 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 			continue
 		}
 		stepping = append(stepping, id)
-		arm, readable := runsOnArm(body)
+		counted, arm, readable := judgeJob(body)
 		switch {
-		case arm && !mayFailUnseen(body):
+		case counted:
 			return nil, nil
 		case arm:
-			continuing = append(continuing, "job "+id+" runs on arm64 but has continue-on-error")
+			continuing = append(continuing, "job "+id+" runs on arm64 but has continue-on-error, on the job or on each of its steps that run code")
 		case !readable:
 			unread = append(unread, "job "+id)
 		}
@@ -146,50 +166,112 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 	return []finding.Finding{f}, nil
 }
 
-// runsCode says whether a job has a step that runs a script or an action.
-func runsCode(job *yaml.Node) bool {
-	_, steps := entry(job, "steps")
-	if steps == nil || steps.Kind != yaml.SequenceNode {
-		return false
+// judgeJob reads a job leg by leg. counted says some leg runs on arm64 and fails visibly; arm says
+// some leg runs on arm64 at all; readable is false when the runner of some leg could not be read.
+func judgeJob(job *yaml.Node) (bool, bool, bool) {
+	expanded := matrixLegs(job)
+	arm, readable := false, true
+	for _, l := range expanded.combinations {
+		onArm, ok := legOnArm(job, l)
+		readable = readable && ok
+		if !onArm {
+			continue
+		}
+		arm = true
+		if !mayFailUnseen(job, l, expanded.complete) {
+			return true, true, true
+		}
 	}
 
-	return slices.ContainsFunc(steps.Content, func(step *yaml.Node) bool {
-		return written(step, "run") || written(step, "uses")
-	})
+	return false, arm, readable
 }
 
-// runsOnArm says whether some run of a job is on an arm64 runner. The second result is false when
-// some runner of the job could not be read: an expression other than a matrix value, a matrix
-// that is an expression, or a runs-on that is missing.
-func runsOnArm(job *yaml.Node) (bool, bool) {
+// runsCode says whether a job has a step that runs a script or an action.
+func runsCode(job *yaml.Node) bool {
+	return len(codeSteps(job)) > 0
+}
+
+// codeSteps are the steps of a job that run a script or an action.
+func codeSteps(job *yaml.Node) []*yaml.Node {
+	_, steps := entry(job, "steps")
+	if steps == nil || steps.Kind != yaml.SequenceNode {
+		return nil
+	}
+
+	var code []*yaml.Node
+	for _, step := range steps.Content {
+		if written(step, "run") || written(step, "uses") {
+			code = append(code, step)
+		}
+	}
+
+	return code
+}
+
+// mayFailUnseen says whether a leg of a job may fail without failing the run: the job's
+// continue-on-error may be true in that leg, or every step that runs code has one that may be.
+func mayFailUnseen(job *yaml.Node, l leg, complete bool) bool {
+	if continues(job, l, complete) {
+		return true
+	}
+
+	return !slices.ContainsFunc(codeSteps(job), func(step *yaml.Node) bool { return !continues(step, l, complete) })
+}
+
+// continues says whether a job's or a step's continue-on-error may be true in a leg. Absent or
+// plainly false, it is not; a reference to a matrix value is read in the leg, and is not when the
+// value there is false, or when the key is absent and the matrix is complete; any other value may
+// be true.
+func continues(node *yaml.Node, l leg, complete bool) bool {
+	key, value := entry(node, "continue-on-error")
+	if key == nil {
+		return false
+	}
+	if value == nil || value.Kind != yaml.ScalarNode {
+		return true
+	}
+	text := strings.TrimSpace(value.Value)
+	if text == "false" {
+		return false
+	}
+	path := matrixPath(text)
+	if path == nil {
+		return true
+	}
+	if _, present := l[path[0]]; !present && len(path) == 1 {
+		return !complete
+	}
+	resolved := l.lookup(path)
+
+	return resolved == nil || resolved.Kind != yaml.ScalarNode || strings.TrimSpace(resolved.Value) != "false"
+}
+
+// legOnArm says whether a leg of a job runs on an arm64 runner. The second result is false when
+// its runner could not be read: an expression other than a matrix reference, a reference the leg
+// has no known value for, or a runs-on that is missing.
+func legOnArm(job *yaml.Node, l leg) (bool, bool) {
 	_, runsOn := entry(job, "runs-on")
 	if runsOn == nil {
 		return false, false
 	}
-	values, readable := []*yaml.Node{runsOn}, true
 	if runsOn.Kind == yaml.ScalarNode && strings.Contains(runsOn.Value, "${{") {
 		path := matrixPath(runsOn.Value)
 		if path == nil {
 			return false, false
 		}
-		values, readable = resolveMatrix(job, path)
-	}
-
-	for _, value := range values {
-		sets, ok := labelSets(job, value)
-		readable = readable && ok
-		if slices.ContainsFunc(sets, func(set []string) bool { return slices.ContainsFunc(set, armLabel) }) {
-			return true, true
+		runsOn = l.lookup(path)
+		if runsOn == nil {
+			return false, false
 		}
 	}
+	labels, readable := runnerLabels(runsOn, l)
 
-	return false, readable
+	return readable && armLabels(labels), readable
 }
 
-// labelSets are the sets of labels one runs-on value selects a runner by: a label, a list of
-// labels, or a group with its labels. A label that is a matrix value gives one set for each of
-// its values. The second result is false when a label could not be read.
-func labelSets(job, value *yaml.Node) ([][]string, bool) {
+// runnerLabels are the labels one runs-on value selects a runner by: a label, a list of labels, or
+// a group with its labels. The second result is false when a label could not be read.
+func runnerLabels(value *yaml.Node, l leg) ([]string, bool) {
 	value = resolve(value)
 	switch value.Kind {
 	case yaml.ScalarNode:
@@ -197,114 +279,103 @@ func labelSets(job, value *yaml.Node) ([][]string, bool) {
 			return nil, false
 		}
 
-		return [][]string{{value.Value}}, true
+		return []string{value.Value}, true
 	case yaml.SequenceNode:
-		return listLabelSets(job, value.Content)
+		return listLabels(value.Content, l)
 	case yaml.MappingNode:
 		_, labels := entry(value, "labels")
 		switch {
 		case labels == nil:
-			return [][]string{nil}, true
+			return nil, true
 		case labels.Kind == yaml.ScalarNode:
-			return listLabelSets(job, []*yaml.Node{labels})
+			return listLabels([]*yaml.Node{labels}, l)
 		case labels.Kind == yaml.SequenceNode:
-			return listLabelSets(job, labels.Content)
+			return listLabels(labels.Content, l)
 		}
 	}
 
 	return nil, false
 }
 
-// resolveMatrix is the values a matrix reference takes: the values of its key, and of each the
-// field its further segments name. The second result is false when some value could not be read,
-// including a value that is not a mapping holding the field.
-func resolveMatrix(job *yaml.Node, path []string) ([]*yaml.Node, bool) {
-	values, readable := matrixValues(job, path[0])
-	for _, field := range path[1:] {
-		var next []*yaml.Node
-		for _, value := range values {
-			if _, inner := entry(value, field); inner != nil {
-				next = append(next, inner)
-			} else {
-				readable = false
-			}
-		}
-		values = next
-	}
-
-	return values, readable
-}
-
-// listLabelSets are the label sets of a list of runner labels, one for each value of a label that
-// is a matrix reference.
-func listLabelSets(job *yaml.Node, items []*yaml.Node) ([][]string, bool) {
-	sets, readable := [][]string{{}}, true
+// listLabels are the labels of a list of runner labels. A label that is a matrix reference stands
+// for its value in the leg: a label, or a list of labels. The second result is false when a label
+// could not be read.
+func listLabels(items []*yaml.Node, l leg) ([]string, bool) {
+	var labels []string
 	for _, item := range items {
 		item = resolve(item)
 		if item.Kind != yaml.ScalarNode {
 			return nil, false
 		}
-		choices := []string{item.Value}
-		if path := matrixPath(item.Value); path != nil {
-			nodes, ok := resolveMatrix(job, path)
-			readable = readable && ok
-			choices = nil
-			for _, node := range nodes {
-				if node = resolve(node); node != nil && node.Kind == yaml.ScalarNode {
-					choices = append(choices, node.Value)
-				}
-			}
-		} else if strings.Contains(item.Value, "${{") {
+		if !strings.Contains(item.Value, "${{") {
+			labels = append(labels, item.Value)
+
+			continue
+		}
+		path := matrixPath(item.Value)
+		if path == nil {
 			return nil, false
 		}
-		var grown [][]string
-		for _, set := range sets {
-			for _, choice := range choices {
-				grown = append(grown, append(slices.Clone(set), choice))
+		value := l.lookup(path)
+		switch {
+		case value == nil:
+			return nil, false
+		case value.Kind == yaml.ScalarNode:
+			labels = append(labels, value.Value)
+		case value.Kind == yaml.SequenceNode:
+			for _, inner := range value.Content {
+				if inner = resolve(inner); inner.Kind != yaml.ScalarNode {
+					return nil, false
+				}
+				labels = append(labels, inner.Value)
 			}
+		default:
+			return nil, false
 		}
-		sets = grown
 	}
 
-	return sets, readable
+	return labels, true
 }
 
-// matrixValues are the values a key of a job's matrix takes, as GitHub expands the matrix: every
-// combination of the matrix's keys, less those an exclude entry matches in every key it names,
-// with the value of the key in each include entry added. The second result is false when the
-// values could not all be read: the matrix, the key, or the excludes are an expression, or the
-// key is in neither the matrix nor an include. An include that is an expression adds values that
-// are not known, but cannot remove those that are.
-func matrixValues(job *yaml.Node, key string) ([]*yaml.Node, bool) {
+// matrixLegs are the combinations a job runs as, as GitHub expands its matrix: every combination
+// of the matrix's keys, less those an exclude entry matches in every key it names; then each
+// include entry is added to every combination whose original values it does not change (and may
+// change a value an earlier include added), or becomes a combination of its own when it fits
+// none. A job with no matrix runs as one leg with no values. A matrix that cannot be expanded
+// (itself an expression, an exclude that is or that compares a value not known, more combinations
+// than maxCombinations) is one leg with no values, so any reference to it cannot be read.
+func matrixLegs(job *yaml.Node) legs {
+	opaque := legs{combinations: []leg{{}}}
 	_, strategy := entry(job, "strategy")
 	_, matrix := entry(strategy, "matrix")
-	if matrix == nil || matrix.Kind != yaml.MappingNode {
-		return nil, false
+	if matrix == nil {
+		return legs{combinations: []leg{{}}, complete: true}
+	}
+	if matrix.Kind != yaml.MappingNode {
+		return opaque
 	}
 
-	combinations := []map[string]*yaml.Node{{}}
-	known := false
+	combinations := []leg{{}}
+	var original []string
 	var excludes, includes *yaml.Node
 	for i := 0; i+1 < len(matrix.Content); i += 2 {
 		name, values := matrix.Content[i].Value, resolve(matrix.Content[i+1])
-		switch {
-		case name == "exclude":
+		switch name {
+		case "exclude":
 			excludes = values
-		case name == "include":
+		case "include":
 			includes = values
-		case values.Kind != yaml.SequenceNode && name == key:
-			return nil, false
 		default:
 			// A key whose values are an expression takes one value that is not known (nil).
 			options := []*yaml.Node{nil}
 			if values.Kind == yaml.SequenceNode {
 				options = values.Content
 			}
-			known = known || name == key
+			original = append(original, name)
 			if len(combinations)*len(options) > maxCombinations {
-				return nil, false
+				return opaque
 			}
-			var grown []map[string]*yaml.Node
+			var grown []leg
 			for _, combination := range combinations {
 				for _, option := range options {
 					next := maps.Clone(combination)
@@ -315,34 +386,91 @@ func matrixValues(job *yaml.Node, key string) ([]*yaml.Node, bool) {
 			combinations = grown
 		}
 	}
+	if len(original) == 0 {
+		combinations = nil
+	}
 
 	combinations, ok := excluded(combinations, excludes)
 	if !ok {
-		return nil, false
+		return opaque
 	}
-	var values []*yaml.Node
-	if known {
-		for _, combination := range combinations {
-			values = append(values, combination[key])
-		}
+	if includes == nil {
+		return legs{combinations: combinations, complete: true}
 	}
-	readable := true
-	if includes != nil && includes.Kind != yaml.SequenceNode {
-		readable = false
-	} else if includes != nil {
-		for _, include := range includes.Content {
-			if _, value := entry(include, key); value != nil {
-				values, known = append(values, value), true
-			}
+	if includes.Kind != yaml.SequenceNode {
+		return legs{combinations: combinations}
+	}
+	complete := true
+	for _, include := range includes.Content {
+		include = resolve(include)
+		if include.Kind != yaml.MappingNode {
+			complete = false
+
+			continue
 		}
+		if len(original) == 0 {
+			// A matrix of includes alone runs each include as a combination of its own.
+			combinations = append(combinations, ownLeg(include))
+
+			continue
+		}
+		var certain bool
+		combinations, certain = included(combinations, include, original)
+		complete = complete && certain
 	}
 
-	return values, known && readable
+	return legs{combinations: combinations, complete: complete}
+}
+
+// included adds one include entry to the combinations: to each whose original values it leaves
+// as they are, or as a combination of its own when it fits none. The second result is false when
+// the entry was compared with a value that is not known, so where it went is not certain.
+func included(combinations []leg, include *yaml.Node, original []string) ([]leg, bool) {
+	added, certain := false, true
+	for _, combination := range combinations {
+		fits := true
+		for i := 0; i+1 < len(include.Content); i += 2 {
+			key := include.Content[i].Value
+			if !slices.Contains(original, key) {
+				continue
+			}
+			if combination[key] == nil {
+				certain = false
+			}
+			if combination[key] == nil || !sameNode(combination[key], include.Content[i+1]) {
+				fits = false
+
+				break
+			}
+		}
+		if !fits {
+			continue
+		}
+		for i := 0; i+1 < len(include.Content); i += 2 {
+			combination[include.Content[i].Value] = include.Content[i+1]
+		}
+		added = true
+	}
+	if added {
+		return combinations, certain
+	}
+
+	return append(combinations, ownLeg(include)), certain
+}
+
+// ownLeg is the combination an include entry makes by itself.
+func ownLeg(include *yaml.Node) leg {
+	own := leg{}
+	for i := 0; i+1 < len(include.Content); i += 2 {
+		own[include.Content[i].Value] = include.Content[i+1]
+	}
+
+	return own
 }
 
 // excluded is the combinations an exclude list leaves. The second result is false when the list,
 // or a value an entry is compared with, is not known.
-func excluded(combinations []map[string]*yaml.Node, excludes *yaml.Node) ([]map[string]*yaml.Node, bool) {
+func excluded(combinations []leg, excludes *yaml.Node) ([]leg, bool) {
 	if excludes == nil {
 		return combinations, true
 	}
@@ -354,7 +482,7 @@ func excluded(combinations []map[string]*yaml.Node, excludes *yaml.Node) ([]map[
 		if exclude.Kind != yaml.MappingNode {
 			return nil, false
 		}
-		var kept []map[string]*yaml.Node
+		var kept []leg
 		for _, combination := range combinations {
 			matches, certain := excludeMatches(exclude, combination)
 			if !certain {
@@ -372,7 +500,7 @@ func excluded(combinations []map[string]*yaml.Node, excludes *yaml.Node) ([]map[
 
 // excludeMatches says whether an exclude entry matches a combination: every key it names has the
 // same value there. The second result is false when a value compared is not known.
-func excludeMatches(exclude *yaml.Node, combination map[string]*yaml.Node) (bool, bool) {
+func excludeMatches(exclude *yaml.Node, combination leg) (bool, bool) {
 	for i := 0; i+1 < len(exclude.Content); i += 2 {
 		value, present := combination[exclude.Content[i].Value]
 		switch {
