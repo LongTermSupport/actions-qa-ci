@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-08
+
 ### Changed
 
 - **`actionsqaci.arm64Runner` asks every job to run on arm64, not one job per workflow**
