@@ -42,13 +42,27 @@ holds it to the standard:
 
 - **It has a scope gate.** A job has a step with an `id` whose `run:` calls `actions-qa scope`,
   and a job output carries `steps.<id>.outputs.scope`. A pull-request workflow with no gate is
-  reported at its `pull_request` trigger.
-- **It runs in scope.** Some job's work uses the scope beyond skipping documentation: the answer
-  is passed to a called workflow or action (`with`), written in a script, or reaches an `env`
-  variable that a step's script then uses, or an `if:` of the job or a step chooses by `'full'` or
-  `'changed'`. An `env` entry nothing reads, and an `if:` that only compares with `'docs'`, are not
-  a use. The check reads the workflow as a whole, so one job that uses it satisfies it; it cannot
-  tell which job is the heavy one. A gate whose answer is not used is reported, since every other
+  reported at its `pull_request` trigger, unless the record declares that it runs in full on
+  every change (below).
+- **It runs in scope.** Some job's work is chosen by the scope beyond skipping documentation, or
+  every job the gate scopes is declared indivisible (below). The scope chooses work when:
+  - it is passed to a called workflow or an action (`with`);
+  - an `if:` of the job or of a step compares it with `'full'` or `'changed'`, and that job or
+    step does work: it runs an action, or a command that is not a print or a no-op;
+  - a script uses it to choose a command: the scope (written as `${{ }}`, or through an `env`
+    variable of the job or step) is in the words of a command that is not a print or a no-op, or
+    a test of it (`[`, `[[`, `test`, `case`) is followed on its line, or in the `if`, `case` or
+    loop it opens, by such a command, or a print of it is piped into one. An assignment
+    (`mode="$SCOPE"`) carries it to the variable for the lines after it; a print into
+    `$GITHUB_ENV` carries it to the variable for the later steps of the job, and a print into
+    `$GITHUB_OUTPUT` to the step's output for the later steps' `if:`, `env` and scripts.
+
+  A print or a no-op (`echo`, `printf`, `:`, `true`, `cat`, `tee`), a comment, an `env` entry
+  nothing reads, a test whose branches only print, a step or job that runs on `'full'` and only
+  prints, and an `if:` that only compares with `'docs'` choose nothing: a read of the scope that
+  changes nothing the job does is no read, and is reported like no read at all. The check reads
+  the workflow as a whole, so one job whose work the scope chooses satisfies it; it cannot tell
+  which job is the heavy one. A gate whose answer chooses nothing is reported, since every other
   change would then run the full suite.
 - **No condition outside the named set.** An `if:` of a QA job (one whose `needs` names the
   gate) or of one of its steps that reads what started the run (`github.event_name`,
@@ -69,6 +83,63 @@ holds it to the standard:
 
 That every other job skips documentation is `actionsqaci.docsOnlyPush`'s to report.
 
+### Work no scope can narrow
+
+Two shapes of work have no scoped form, and the record declares each, with a reason held to the
+standard of an exception's hazard (`actionsqaci.unjustifiedException`). Nothing else excuses a QA
+workflow from the standard, so one that never scoped itself is still reported.
+
+- **A workflow that runs in full on every change by design.** Its input is not the changed
+  files, so no scope can narrow it: a pull-request title check (the title decides the release), or
+  a leak scan that must see documentation, the files a leak is most likely in. It has no gate, and
+  the record lists it under `docsOnly.exempt`, the list of workflows that must run for
+  documentation too; `actionsqaci.docsOnlyPush` reads the same entry. The check then asks no gate
+  of it. A workflow listed there that has a gate anyway is held to the standard like any other.
+- **A job with no partial form.** A long unattended install proves nothing done in part: it may
+  skip documentation, and runs whole for every other change. It needs the gate, skips
+  documentation by it, and the record names it under `fullRun.indivisible` by workflow and job id.
+  A gate none of whose jobs reads its answer passes when every job it scopes (every job that needs
+  it and skips documentation by it) is declared there; one undeclared job that reads nothing is
+  still a finding. An entry that names no tracked workflow, a workflow with no gate, no job of it,
+  a job that does not need the gate and skip documentation by it, or a job that reads the scope
+  (and so has a partial form) is reported at the entry, under this identifier.
+
+```yaml
+version: 1
+docsOnly:
+  exempt:
+    - workflow: .github/workflows/pr-title.yml
+      reason: The title decides the release, so it is checked for every pull request, documentation included
+    - workflow: .github/workflows/public-safety.yml
+      reason: The leak scans must see every file a change publishes, prose and pasted logs above all
+fullRun:
+  indivisible:
+    - workflow: .github/workflows/install.yml
+      job: install
+      reason: The install lane provisions a whole machine, and half an install proves nothing about the rest
+```
+
+Either entry is the honest form of what a nominal read (passing the scope to a step that only
+prints it) pretends: the check reports the nominal read, and accepts the declaration.
+
+### A repository with a scope gate of its own
+
+A repository whose QA tool already decides between a full and a diff run (its own `--diff`
+mode, its own list of what forces a full run) keeps the tool and lets `actions-qa scope` make the
+decision: the gate runs `actions-qa scope`, and the QA job passes the answer to the tool, full for
+`full` and the tool's diff mode for `changed`. The tool's own reasons for a full run become the
+record's: the files that force one go in `fullRun.judgePaths`, the release branches in
+`fullRun.releaseBranches`. A trigger the record cannot name is a full run the project decides by
+itself, which this check exists to prevent.
+
+Make the required status check a job that reports in every scope: one QA job whose arguments the
+scope chooses, or a final job that always runs and judges the others (as this repository's `CI`
+job does). A required check named for one mode (a `diff` job that a full run skips) never
+reports when the scope is `full`, for example on a pull request that changes `.github/**`, which
+is `judge-change` here even where the tool's own list differs, so the pull request waits for ever.
+Moving the required checks to such a job is the change to make before adopting the gate, not an
+exception to take.
+
 The project record declares the triggers it uses. With no `fullRun` section they are
 `release-tag`, `manual`, `judge-change` and `scheduled`:
 
@@ -88,6 +159,8 @@ The record cannot lose protection:
 - `release-pr` or `release-branch` needs `releaseBranches`, and `releaseBranches` needs one of them; `releaseTitle` needs `release-pr` and must be a regular expression.
 - An unknown or repeated trigger, an empty list and a pattern GitHub's filter language cannot
   read are refused.
+- An `indivisible` entry with no `workflow` or `job`, a `workflow` that is not a `.yml` or `.yaml`
+  file directly in `.github/workflows`, and a job listed twice are refused.
 
 ## Hazard
 
@@ -197,15 +270,16 @@ their dependents) is the project's; the check holds that the work reads the scop
 
 ## Exceptions
 
-A workflow that must not follow the standard takes an exception for this identifier and its path,
-stating a hazard, a scope and a decision. A leak scan that must see every push lives in a
-workflow of its own triggered on `push` alone, which this check does not hold to the standard,
-and is exempt from `actionsqaci.docsOnlyPush` under `docsOnly.exempt`.
+A workflow that runs in full on every change by design, and a job with no partial form, are not
+exceptions: the record declares them (above). A workflow that must not follow the standard for any
+other reason takes an exception for this identifier and its path, stating a hazard, a scope and a
+decision.
 
 ## Upstream
 
 First-party. The check reads `if:` conditions and job outputs as text, not by evaluating them
-(`dbf.json`, `scoped-run-expressions-not-evaluated`), and cannot see whether a scoped run
+(`dbf.json`, `scoped-run-expressions-not-evaluated`), reads a script line by line, not as a
+shell would (`scoped-run-scripts-read-by-line`), and cannot see whether a scoped run
 actually does less than a full one. It judges the conditions of QA jobs only, the jobs that need
 the gate (`scoped-run-publish-jobs-not-judged`). It judges one workflow at a time, so it cannot
 see that the project's default triggers (a tag, a manual run, a schedule) are fired by no

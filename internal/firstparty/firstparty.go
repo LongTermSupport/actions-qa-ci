@@ -24,7 +24,7 @@ const (
 func Rules(known func(id string) bool) []registry.Rule {
 	rules := []registry.Rule{{
 		ID:      UnjustifiedException,
-		Summary: "Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow a reason, none of them generic",
+		Summary: "Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job a reason, none of them generic",
 		Check:   CheckRecord(known),
 	}, {
 		// Reported by `check` when it has run every lane over every file: an exception can be
@@ -109,6 +109,15 @@ func CheckRecord(known func(id string) bool) func(path string) ([]finding.Findin
 		for i, e := range rec.DocsOnly.Exempt {
 			for _, fault := range e.Faults() {
 				f, err := newFinding(UnjustifiedException, path, e.Line, 1, fmt.Sprintf("%s of docsOnly exempt entry %d (%s) %s", fault.Field, i+1, e.Workflow, fault.Reason))
+				if err != nil {
+					return nil, err
+				}
+				found = append(found, f)
+			}
+		}
+		for i, j := range rec.FullRun.Indivisible {
+			for _, fault := range j.Faults() {
+				f, err := newFinding(UnjustifiedException, path, max(j.Line, 1), 1, fmt.Sprintf("%s of fullRun indivisible entry %d (job %s of %s) %s", fault.Field, i+1, j.Job, j.Workflow, fault.Reason))
 				if err != nil {
 					return nil, err
 				}

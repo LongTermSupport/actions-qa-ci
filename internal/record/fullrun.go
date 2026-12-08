@@ -82,23 +82,69 @@ type FullRun struct {
 	JudgePaths []string
 	// UnscheduledReason says why the project has no scheduled full run; optional, and judged when given.
 	UnscheduledReason string
+	// Indivisible are the QA jobs that have no partial form: each skips documentation and runs in
+	// full for every other change, with the reason.
+	Indivisible []IndivisibleJob
 
-	stated, triggersStated, branchesStated, judgeStated, titleStated bool
+	stated, triggersStated, branchesStated, judgeStated, titleStated, indivisibleStated bool
+}
+
+// IndivisibleJob is a job of a gated workflow that has no partial form, such as an install that
+// proves nothing done in part: skipping documentation is the only scope it can honour. The
+// reason is held to the standard of an exception's hazard.
+type IndivisibleJob struct {
+	Workflow string `yaml:"workflow"`
+	Job      string `yaml:"job"`
+	Reason   string `yaml:"reason"`
+
+	// Line is where the entry starts in the record file.
+	Line int `yaml:"-"`
+
+	// null marks an entry written as nothing at all, which Parse reports once.
+	null bool
+}
+
+// Faults lists what is wrong with the entry's reason, held to the standard of an exception's
+// hazard.
+func (j IndivisibleJob) Faults() []Fault {
+	if reason := reasonFault(normalise(j.Reason), scopedRunID); reason != "" {
+		return []Fault{{"reason", reason}}
+	}
+
+	return nil
+}
+
+// IsIndivisible says whether the record declares the job of the workflow at the
+// repository-relative path indivisible.
+func (f FullRun) IsIndivisible(workflow, job string) bool {
+	return slices.ContainsFunc(f.Indivisible, func(j IndivisibleJob) bool { return !j.null && j.Workflow == workflow && j.Job == job })
 }
 
 // fullRunDocument is FullRun as the decoder reads it.
 type fullRunDocument struct {
-	Triggers          *[]string `yaml:"triggers"`
-	ReleaseBranches   *[]string `yaml:"releaseBranches"`
-	ReleaseTitle      *string   `yaml:"releaseTitle"`
-	JudgePaths        *[]string `yaml:"judgePaths"`
-	UnscheduledReason *string   `yaml:"unscheduledReason"`
+	Triggers          *[]string          `yaml:"triggers"`
+	ReleaseBranches   *[]string          `yaml:"releaseBranches"`
+	ReleaseTitle      *string            `yaml:"releaseTitle"`
+	JudgePaths        *[]string          `yaml:"judgePaths"`
+	UnscheduledReason *string            `yaml:"unscheduledReason"`
+	Indivisible       *[]*IndivisibleJob `yaml:"indivisible"`
 }
 
-func fullRunFrom(doc *fullRunDocument, written bool) FullRun {
+// writtenIndivisible is how many indivisible entries the decoded section holds.
+func (doc *fullRunDocument) writtenIndivisible() int {
+	if doc == nil || doc.Indivisible == nil {
+		return 0
+	}
+
+	return len(*doc.Indivisible)
+}
+
+// fullRunFrom builds FullRun from what was decoded and the lines its indivisible entries are
+// written on, with a fault for each entry written as nothing at all.
+func fullRunFrom(doc *fullRunDocument, written bool, indivisibleLines []int) (FullRun, []string) {
 	f := FullRun{stated: written}
 	if doc == nil {
-		return f
+		return f, nil
 	}
 	if doc.Triggers != nil {
 		f.Triggers, f.triggersStated = *doc.Triggers, true
@@ -115,8 +161,22 @@ func fullRunFrom(doc *fullRunDocument, written bool) FullRun {
 	if doc.UnscheduledReason != nil {
 		f.UnscheduledReason = *doc.UnscheduledReason
 	}
+	var faults []string
+	if doc.Indivisible != nil {
+		f.indivisibleStated = true
+		for i, entry := range *doc.Indivisible {
+			if entry == nil {
+				faults = append(faults, fmt.Sprintf("fullRun: indivisible entry %d (line %d) is empty", i+1, indivisibleLines[i]))
+				f.Indivisible = append(f.Indivisible, IndivisibleJob{Line: indivisibleLines[i], null: true})
 
-	return f
+				continue
+			}
+			entry.Line = indivisibleLines[i]
+			f.Indivisible = append(f.Indivisible, *entry)
+		}
+	}
+
+	return f, faults
 }
 
 // EffectiveTriggers are the stated triggers, or the default ones.
@@ -219,6 +279,37 @@ func fullRunFaults(f FullRun) []string {
 		faults = append(faults, "fullRun: judgePaths is empty; leave it out, or name the files beyond the defaults that judge everything")
 	}
 	faults = append(faults, patternFaults("judgePaths", f.JudgePaths)...)
+
+	return append(faults, indivisibleFaults(f)...)
+}
+
+// indivisibleFaults are what is wrong with the indivisible entries as written. A reason is judged
+// by Faults and reported as a finding; these are the shapes no reason can mend.
+func indivisibleFaults(f FullRun) []string {
+	var faults []string
+	if f.indivisibleStated && len(f.Indivisible) == 0 {
+		faults = append(faults, "fullRun: indivisible is empty; leave it out, or name the jobs that have no partial form")
+	}
+	listed := map[[2]string]bool{}
+	for i, j := range f.Indivisible {
+		if j.null {
+			continue // reported once, by fullRunFrom
+		}
+		where := fmt.Sprintf("fullRun: indivisible entry %d (line %d)", i+1, j.Line)
+		switch problem := pathProblem(j.Workflow); {
+		case j.Workflow == "":
+			faults = append(faults, where+": workflow is missing")
+		case problem != "":
+			faults = append(faults, fmt.Sprintf("%s: workflow %q %s", where, j.Workflow, problem))
+		case !isWorkflowPath(j.Workflow):
+			faults = append(faults, fmt.Sprintf("%s: %q is not a workflow; name a .yml or .yaml file directly in .github/workflows", where, j.Workflow))
+		case j.Job == "":
+			faults = append(faults, where+": job is missing; name the job by its id")
+		case listed[[2]string{j.Workflow, j.Job}]:
+			faults = append(faults, fmt.Sprintf("%s: job %s of %s is listed twice", where, j.Job, j.Workflow))
+		}
+		listed[[2]string{j.Workflow, j.Job}] = true
+	}
 
 	return faults
 }

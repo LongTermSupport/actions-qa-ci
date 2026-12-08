@@ -242,8 +242,11 @@ started by `workflow_run` runs only on the conclusions it names) and `actionsqac
 change touches (`paths`) and events to check (`events`, `pull_request` beside `push`) to the
 defaults, and its `scheduleBudget.maxRunsPerDay` lowers the budget from 24; neither can narrow a
 check. `docsOnly.inputs` names documentation files the build or the tests read, which a filter
-may take back in, and `docsOnly.exempt` names a workflow that must run for documentation; each
-entry states its reason and must name a tracked file. Each page says what is read and how.
+may take back in, and `docsOnly.exempt` names a workflow that must run for documentation, which
+therefore runs in full on every change and needs no scope gate (a pull-request title check, a
+leak scan). `fullRun.indivisible` names, by workflow and job, a gated job with no partial form (a
+long install) whose only use of the scope is to skip documentation. Each entry states its reason
+and must name a tracked file. Each page says what is read and how.
 
 `actionsqaci.arm64Runner` holds code to arm64: a workflow that a push, a pull request or a merge
 group starts, and that has a job running a `run:` or `uses:` step, runs at least one such job on

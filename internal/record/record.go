@@ -203,6 +203,9 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 		return nil, invalid(fmt.Sprintf("cannot match %d docsOnly inputs and %d exempt entries to their %d and %d lines",
 			doc.DocsOnly.writtenInputs(), doc.DocsOnly.writtenExempt(), len(layout.docsOnlyInputLines), len(layout.docsOnlyExemptLines)))
 	}
+	if len(layout.indivisibleLines) != doc.FullRun.writtenIndivisible() {
+		return nil, invalid(fmt.Sprintf("cannot match %d fullRun indivisible entries to their %d lines", doc.FullRun.writtenIndivisible(), len(layout.indivisibleLines)))
+	}
 
 	rec := &Record{
 		Version:        doc.Version,
@@ -216,7 +219,9 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 	}
 	budget, faults := scheduleBudgetFrom(doc.ScheduleBudget, layout.scheduleBudgetWritten)
 	rec.ScheduleBudget = budget
-	rec.FullRun = fullRunFrom(doc.FullRun, layout.fullRunWritten)
+	fullRun, nullIndivisible := fullRunFrom(doc.FullRun, layout.fullRunWritten, layout.indivisibleLines)
+	rec.FullRun = fullRun
+	faults = append(faults, nullIndivisible...)
 	docsOnly, nullEntries := docsOnlyFrom(doc.DocsOnly, layout.docsOnlyInputLines, layout.docsOnlyExemptLines)
 	rec.DocsOnly = docsOnly
 	faults = append(faults, nullEntries...)
@@ -309,6 +314,8 @@ type layout struct {
 	scheduleBudgetWritten bool
 	// fullRunWritten says the fullRun key is there, even with nothing under it.
 	fullRunWritten bool
+	// indivisibleLines are the lines of the entries of fullRun.indivisible.
+	indivisibleLines []int
 }
 
 // writtenCopies is the number of entries in a template's copies list as written, or -1.
@@ -349,6 +356,7 @@ func readLayout(data []byte) (layout, error) {
 			found.scheduleBudgetWritten = true
 		case "fullRun":
 			found.fullRunWritten = true
+			found.indivisibleLines = writtenEntries(top[i+1], "indivisible")
 		case "analyse":
 			found.unanalysedLines = writtenEntries(top[i+1], "unanalysed")
 			found.includeLines = writtenEntries(top[i+1], "include")

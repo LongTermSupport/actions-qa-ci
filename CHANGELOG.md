@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Added
+
+- **`actionsqaci.scopedRun` has an honest form for work no change scope can narrow**, declared
+  in `.github/actions-qa-ci.yml` with a reason (judged by `actionsqaci.unjustifiedException`):
+  - A workflow listed under `docsOnly.exempt` (one that must run for documentation too) runs in
+    full on every change by design and is asked for no scope gate: a pull-request title check, a
+    leak scan. A listed workflow that has a gate anyway is judged as before. An exempt entry now
+    excuses nothing only when neither `actionsqaci.docsOnlyPush` nor the missing gate would be
+    reported.
+  - `fullRun.indivisible` names a job with no partial form by `workflow` and `job`, with its
+    `reason`: a long install that may skip documentation but cannot run only what changed. A gate
+    whose answer no job reads passes when every job it scopes is declared there. An entry that
+    names no tracked workflow, a workflow with no gate, no job of it, a job that does not need the
+    gate and skip documentation by it, or a job that reads the scope is reported at the entry, by
+    a new `scopedRunRecord` lane on the record.
+  - The rule page gives guidance for a repository whose QA tool has its own full or diff
+    decision: feed it the gate's answer, move its full-run reasons into the record, and require a
+    check that reports in every scope.
+
+### Changed
+
+- **`actionsqaci.scopedRun` reports a nominal read of the scope**: upgrading may turn a green run
+  red. The scope must choose work: a print or a no-op of it (`echo`, `printf`, `:`, `true`, `cat`,
+  `tee`), a comment, a test whose branches only print, and a step or job that runs on `'full'`
+  and only prints are no read. Assignments, `$GITHUB_ENV` and `$GITHUB_OUTPUT` carry the scope to
+  later lines and steps of the job. The script is read line by line, not as a shell would
+  (`dbf.json`, `scoped-run-scripts-read-by-line`).
+
 ## 0.4.0 — 2026-12-08
 
 ### Added

@@ -100,6 +100,12 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Covers:  check.Workflows,
 		},
 		{
+			// The record's fullRun.indivisible entries each name a real indivisible job.
+			Name:    "scopedRunRecord",
+			Selects: func(path string) bool { return path == record.Path },
+			Run:     firstparty.CheckScopedRun(known),
+		},
+		{
 			Name:    "pushConcurrency",
 			Selects: check.IsWorkflow,
 			Run:     firstparty.CheckPushConcurrency,

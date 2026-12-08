@@ -26,7 +26,9 @@ The record narrows the check in two ways only, and each entry states its reason:
   build or the tests: a README a test reads, pages embedded in the program. A file it names is not
   documentation to the check, so a workflow's filter may take it back in.
 - `docsOnly.exempt` names a workflow in `.github/workflows` that must run for a docs-only change,
-  such as a scan of what a push publishes. That workflow is not checked.
+  such as a scan of what a push publishes or a check of a pull request's title. That workflow is
+  not checked, and, since it runs in full on every change by design, `actionsqaci.scopedRun` asks
+  no scope gate of it either.
 
 A reason is held to the standard of an exception's hazard: missing, generic, a pointer to another
 entry, or under 40 characters or 6 words is an `actionsqaci.unjustifiedException` finding. The
@@ -34,9 +36,10 @@ entries are refused, and the record with them, when a list is written empty, a p
 used, an entry is listed twice, an input names a file `docsOnly.paths` adds, inputs take out every
 file the check would probe, or an exempt entry is not a `.yml` or `.yaml` file directly in
 `.github/workflows`. With the record, the check reports at the entry an input that matches no
-tracked file, and an exempt entry that names no tracked workflow or one a docs-only change does
-not start: an entry that names nothing would narrow the check for a file added later without
-anyone deciding.
+tracked file, and an exempt entry that names no tracked workflow, or one that a docs-only change
+does not start and that is no pull-request workflow without a scope gate (which
+`actionsqaci.scopedRun` would report): an entry that names nothing would narrow the check for a
+file added later without anyone deciding.
 
 Only `push` is checked unless the record's `docsOnly.events` adds `pull_request`. A path filter on
 a `pull_request` workflow whose job is a required status check leaves a docs-only pull request
