@@ -193,16 +193,20 @@ func needsJob(body *yaml.Node, other string) bool {
 }
 
 // choosesWork says whether a condition compares a reading of the scope, with == or !=, with a
-// value that picks what runs: 'full' or 'changed'. A comparison with 'docs' alone only skips
-// documentation, and a 'full' that is not compared with the scope chooses nothing.
+// value that picks what runs, 'full' or 'changed', in every branch of an ||. A comparison with
+// 'docs' alone only skips documentation, a 'full' that is not compared with the scope chooses
+// nothing, and a branch of an || without the comparison (|| true) runs whatever the scope.
 func choosesWork(condition string, consults []string) bool {
-	text := compact(condition)
+	text := strings.ReplaceAll(strings.ReplaceAll(compact(condition), "(", ""), ")", "")
+	compares := func(branch string) bool {
+		return slices.ContainsFunc(consults, func(c string) bool {
+			reading := regexp.QuoteMeta(c)
 
-	return slices.ContainsFunc(consults, func(c string) bool {
-		reading := regexp.QuoteMeta(c)
+			return regexp.MustCompile(reading + `[=!]=['"](full|changed)['"]|['"](full|changed)['"][=!]=` + reading).MatchString(branch)
+		})
+	}
 
-		return regexp.MustCompile(reading + `[=!]=['"](full|changed)['"]|['"](full|changed)['"][=!]=` + reading).MatchString(text)
-	})
+	return !slices.ContainsFunc(strings.Split(text, "||"), func(branch string) bool { return !compares(branch) })
 }
 
 // jobDoesWork says whether a job does more than prepare and print: it calls a reusable workflow,
@@ -249,8 +253,8 @@ func jobReadsScope(body *yaml.Node, consult string) bool {
 		if _, with := entry(step, "with"); with != nil && mentionsAny(with, consults) {
 			return true
 		}
-		if _, uses := entry(step, "uses"); uses != nil && !preparation(step) && len(append(envNames(body, consults), envNames(step, consults)...)) > 0 {
-			return true // an action reads its environment, as a script would
+		if _, uses := entry(step, "uses"); uses != nil && !preparation(step) && len(envNames(step, consults)) > 0 {
+			return true // the scope given to this action alone, in its step's env, as with: gives it
 		}
 		_, run := entry(step, "run")
 		if run == nil || run.Kind != yaml.ScalarNode {
@@ -627,25 +631,70 @@ var choice = regexp.MustCompile(`\b(full|changed)\b`)
 // answer a ; discards chooses nothing.
 func testChoosesWork(test command, rest []command, first bool, following []string) bool {
 	if first && firstWord(test.text) == "case" {
-		_, arm, oneLine := strings.Cut(test.text, " in ")
-		if oneLine && strings.TrimSpace(arm) != "" {
-			return choice.MatchString(arm) && classify(arm) == commandWork
+		var texts []string
+		if at := strings.Index(test.text, " in "); at >= 0 {
+			texts = append(texts, test.text[at+len(" in "):])
 		}
-		block := blockLines(following)
+		for _, c := range rest {
+			texts = append(texts, c.text)
+		}
+		if !slices.ContainsFunc(rest, closes) {
+			for _, line := range blockLines(following) {
+				for _, c := range splitCommands(line) {
+					texts = append(texts, c.text)
+				}
+			}
+		}
 
-		return choice.MatchString(strings.Join(block, "\n")) && slices.ContainsFunc(block, lineDoesWork)
+		return armChoosesWork(texts)
 	}
 	if !choice.MatchString(test.text) {
 		return false
 	}
 	if first && opensBlock(test.text) {
-		return slices.ContainsFunc(rest, func(c command) bool { return classify(c.text) == commandWork }) || slices.ContainsFunc(blockLines(following), lineDoesWork)
+		if end := slices.IndexFunc(rest, closes); end >= 0 {
+			rest = rest[:end] // the block closes on its own line: what follows is not in it
+		} else if slices.ContainsFunc(blockLines(following), lineDoesWork) {
+			return true
+		}
+
+		return slices.ContainsFunc(rest, func(c command) bool { return classify(c.text) == commandWork })
 	}
 	for _, c := range rest {
 		if c.sep == ";" {
 			return false
 		}
 		if classify(c.text) == commandWork {
+			return true
+		}
+	}
+
+	return false
+}
+
+// closes says whether a command closes a block: fi, done or esac.
+func closes(c command) bool {
+	switch firstWord(c.text) {
+	case "fi", "done", "esac":
+		return true
+	}
+
+	return false
+}
+
+// armChoosesWork says whether, of the commands of a case's arms in order, one that does work sits
+// in an arm whose pattern names full or changed. The arm a command is in is the last pattern seen.
+func armChoosesWork(texts []string) bool {
+	pattern := ""
+	for _, text := range texts {
+		text = strings.TrimSpace(text)
+		if firstWord(text) == "esac" {
+			return false
+		}
+		if p := casePattern.FindString(text); p != "" {
+			pattern, text = p, text[len(p):]
+		}
+		if choice.MatchString(pattern) && classify(text) == commandWork {
 			return true
 		}
 	}

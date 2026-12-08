@@ -195,6 +195,11 @@ func TestANominalReadOfTheScopeIsAFinding(t *testing.T) {
 		"an echo through command":                    withSteps(env + "|\n          command echo \"$SCOPE\"\n"),
 		"a test that only sleeps":                    withSteps(env + "|\n          [ \"$SCOPE\" = full ] && sleep 1\n"),
 		"a job if that names full apart":             strings.Replace(installLane, "needs.scope.outputs.scope != 'docs' }}", "needs.scope.outputs.scope != 'docs' && 'full' != '' }}", 1),
+		"a one-line if that only prints, then work":  withSteps(env + "|\n          if [ \"$SCOPE\" = full ]; then echo full; fi\n          ./build.sh\n"),
+		"a job env beside an action":                 strings.Replace(installLane, "    runs-on: ubuntu-24.04-arm\n", "    runs-on: ubuntu-24.04-arm\n    env:\n      SCOPE: ${{ needs.scope.outputs.scope }}\n", 1) + "      - uses: golangci/golangci-lint-action@0123456789abcdef0123456789abcdef01234567\n",
+		"a case whose full arm only prints":          withSteps(env + "|\n          case \"$SCOPE\" in\n            docs) exit 0 ;;\n            full) echo full ;;\n          esac\n"),
+		"a one-line case whose full arm only prints": withSteps(env + "|\n          case \"$SCOPE\" in docs) exit 0 ;; full) echo full ;; esac\n"),
+		"a step if that is always true":              withSteps("      - if: needs.scope.outputs.scope == 'full' || true\n        run: make all\n"),
 	}
 	for name, text := range nominal {
 		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text})

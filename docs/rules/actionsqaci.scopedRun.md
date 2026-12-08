@@ -46,18 +46,21 @@ holds it to the standard:
   every change (below).
 - **It runs in scope.** Some job's work is chosen by the scope beyond skipping documentation, or
   every job the gate scopes is declared indivisible (below). The scope chooses work when:
-  - it is passed to a called workflow or an action (`with`), or reaches, through `env`, a step that
-    runs an action other than preparation;
-  - an `if:` of the job or of a step compares it (`==` or `!=`) with `'full'` or `'changed'`, and
-    that job or step does work: it calls a reusable workflow, runs an action other than
+  - it is passed to a called workflow or an action (`with`), or given, in the step's own `env`, to
+    an action other than preparation (an `env` of the job is given to every step, so it chooses
+    nothing by itself);
+  - an `if:` of the job or of a step compares it with `==` or `!=` (not `contains()`) with
+    `'full'` or `'changed'`, in every branch of an `||` (so `|| true` chooses nothing), and that
+    job or step does work: it calls a reusable workflow, runs an action other than
     preparation (`actions/checkout`, `actions/setup-*`, `actions/cache`,
     `actions/upload-artifact`, `actions/download-artifact`), or runs a command that is not a
     print or a no-op;
   - a script uses it to choose a command: the scope (written as `${{ }}`, or through an `env`
     variable of the job or step) is in the words of a command that is not a print or a no-op, or
     a test of it (`[`, `[[`, `test`, `case`) that names `full` or `changed` decides whether such a
-    command runs: one chained after it with `&&` or `||`, in the arm of a one-line `case`, or in
-    the `if`, `case` or loop it opens. A print of it piped into such a command, or holding a
+    command runs: one chained after it with `&&` or `||`, in the `if` or loop it opens (up to the
+    `fi` or `done` that closes it, on its line or below), or, for a `case`, in an arm whose pattern
+    names `full` or `changed`. A print of it piped into such a command, or holding a
     command substitution, is a use. An assignment (`mode="$SCOPE"`) carries it to the variable for
     the lines after it; a print into `$GITHUB_ENV` carries it to the variable for the later steps
     of the job, and a print into `$GITHUB_OUTPUT` to the step's output for the later steps' `if:`,
