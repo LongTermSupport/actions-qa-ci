@@ -24,9 +24,12 @@
 ### Changed
 
 - **`actionsqaci.scopedRun` reports a nominal read of the scope**: upgrading may turn a green run
-  red. The scope must choose work: a print or a no-op of it (`echo`, `printf`, `:`, `true`, `cat`,
-  `tee`), a comment, a test whose branches only print, and a step or job that runs on `'full'`
-  and only prints are no read. Assignments, `$GITHUB_ENV` and `$GITHUB_OUTPUT` carry the scope to
+  red. The scope must choose work: a print or a no-op of it (`echo`, `printf`, `:`, `true`,
+  `false`, `sleep`, `cat`, `tee`), a comment, a test of presence or of `docs` alone, a test whose
+  answer a `;` discards, a test whose branches only print, and a step or job that runs on `'full'`
+  and only prepares (checkout, setup, cache, artifacts) and prints are no read. An `if:` counts only
+  when it compares the scope itself with `'full'` or `'changed'`. An action given the scope through
+  `env` now counts, as one given it through `with` did. Assignments, `$GITHUB_ENV` and `$GITHUB_OUTPUT` carry the scope to
   later lines and steps of the job. The script is read line by line, not as a shell would
   (`dbf.json`, `scoped-run-scripts-read-by-line`).
 

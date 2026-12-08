@@ -46,20 +46,28 @@ holds it to the standard:
   every change (below).
 - **It runs in scope.** Some job's work is chosen by the scope beyond skipping documentation, or
   every job the gate scopes is declared indivisible (below). The scope chooses work when:
-  - it is passed to a called workflow or an action (`with`);
-  - an `if:` of the job or of a step compares it with `'full'` or `'changed'`, and that job or
-    step does work: it runs an action, or a command that is not a print or a no-op;
+  - it is passed to a called workflow or an action (`with`), or reaches, through `env`, a step that
+    runs an action other than preparation;
+  - an `if:` of the job or of a step compares it (`==` or `!=`) with `'full'` or `'changed'`, and
+    that job or step does work: it calls a reusable workflow, runs an action other than
+    preparation (`actions/checkout`, `actions/setup-*`, `actions/cache`,
+    `actions/upload-artifact`, `actions/download-artifact`), or runs a command that is not a
+    print or a no-op;
   - a script uses it to choose a command: the scope (written as `${{ }}`, or through an `env`
     variable of the job or step) is in the words of a command that is not a print or a no-op, or
-    a test of it (`[`, `[[`, `test`, `case`) is followed on its line, or in the `if`, `case` or
-    loop it opens, by such a command, or a print of it is piped into one. An assignment
-    (`mode="$SCOPE"`) carries it to the variable for the lines after it; a print into
-    `$GITHUB_ENV` carries it to the variable for the later steps of the job, and a print into
-    `$GITHUB_OUTPUT` to the step's output for the later steps' `if:`, `env` and scripts.
+    a test of it (`[`, `[[`, `test`, `case`) that names `full` or `changed` decides whether such a
+    command runs: one chained after it with `&&` or `||`, in the arm of a one-line `case`, or in
+    the `if`, `case` or loop it opens. A print of it piped into such a command, or holding a
+    command substitution, is a use. An assignment (`mode="$SCOPE"`) carries it to the variable for
+    the lines after it; a print into `$GITHUB_ENV` carries it to the variable for the later steps
+    of the job, and a print into `$GITHUB_OUTPUT` to the step's output for the later steps' `if:`,
+    `env` and scripts.
 
-  A print or a no-op (`echo`, `printf`, `:`, `true`, `cat`, `tee`), a comment, an `env` entry
-  nothing reads, a test whose branches only print, a step or job that runs on `'full'` and only
-  prints, and an `if:` that only compares with `'docs'` choose nothing: a read of the scope that
+  A print or a no-op (`echo`, `printf`, `:`, `true`, `false`, `sleep`, `cat`, `tee`, by base name
+  and through `command`, `builtin`, `env`, `exec` or `nohup`), a comment, an `env` entry nothing
+  reads, a test of presence (`[ -n "$SCOPE" ]`) or of `docs` alone, a test whose answer a `;`
+  discards, a test whose branches only print, a step or job that runs on `'full'` and only
+  prepares and prints, and an `if:` that only compares with `'docs'` choose nothing: a read of the scope that
   changes nothing the job does is no read, and is reported like no read at all. The check reads
   the workflow as a whole, so one job whose work the scope chooses satisfies it; it cannot tell
   which job is the heavy one. A gate whose answer chooses nothing is reported, since every other

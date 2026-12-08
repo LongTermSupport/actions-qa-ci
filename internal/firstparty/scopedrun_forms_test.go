@@ -175,18 +175,26 @@ func TestANominalReadOfTheScopeIsAFinding(t *testing.T) {
 	fullJob := installLane + "  full:\n    needs: scope\n    if: needs.scope.outputs.scope == 'full'\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo full\n"
 
 	nominal := map[string]string{
-		"an echo":                       withSteps(env + "echo \"scope is $SCOPE\"\n"),
-		"a printf to the step summary":  withSteps(env + "printf 'scope=%s\\n' \"$SCOPE\" >> \"$GITHUB_STEP_SUMMARY\"\n"),
-		"a no-op":                       withSteps(env + "|\n          : \"$SCOPE\"\n"),
-		"an echo piped into cat":        withSteps(env + "echo \"$SCOPE\" | cat\n"),
-		"a comment":                     withSteps(env + "|\n          ./build.sh # $SCOPE\n"),
-		"an assignment nothing uses":    withSteps(env + "|\n          mode=\"$SCOPE\"\n          ./build.sh\n"),
-		"a test that only prints":       withSteps(env + "|\n          if [ \"$SCOPE\" = full ]; then\n            echo full run\n          fi\n"),
-		"a short test that only prints": withSteps(env + "|\n          [ \"$SCOPE\" = full ] && echo full run\n"),
-		"an expression in an echo":      withSteps("      - run: echo '${{ needs.scope.outputs.scope }}'\n"),
-		"a full-only step that prints":  withSteps("      - if: needs.scope.outputs.scope == 'full'\n        run: echo this is a full run\n"),
-		"a full-only job that prints":   fullJob,
-		"an unread GITHUB_ENV write":    withSteps(env + "echo \"MODE=$SCOPE\" >> \"$GITHUB_ENV\"\n"),
+		"an echo":                                    withSteps(env + "echo \"scope is $SCOPE\"\n"),
+		"a printf to the step summary":               withSteps(env + "printf 'scope=%s\\n' \"$SCOPE\" >> \"$GITHUB_STEP_SUMMARY\"\n"),
+		"a no-op":                                    withSteps(env + "|\n          : \"$SCOPE\"\n"),
+		"an echo piped into cat":                     withSteps(env + "echo \"$SCOPE\" | cat\n"),
+		"a comment":                                  withSteps(env + "|\n          ./build.sh # $SCOPE\n"),
+		"an assignment nothing uses":                 withSteps(env + "|\n          mode=\"$SCOPE\"\n          ./build.sh\n"),
+		"a test that only prints":                    withSteps(env + "|\n          if [ \"$SCOPE\" = full ]; then\n            echo full run\n          fi\n"),
+		"a short test that only prints":              withSteps(env + "|\n          [ \"$SCOPE\" = full ] && echo full run\n"),
+		"an expression in an echo":                   withSteps("      - run: echo '${{ needs.scope.outputs.scope }}'\n"),
+		"a full-only step that prints":               withSteps("      - if: needs.scope.outputs.scope == 'full'\n        run: echo this is a full run\n"),
+		"a full-only job that prints":                fullJob,
+		"an unread GITHUB_ENV write":                 withSteps(env + "echo \"MODE=$SCOPE\" >> \"$GITHUB_ENV\"\n"),
+		"a full-only job that checks out and prints": installLane + "  full:\n    needs: scope\n    if: needs.scope.outputs.scope == 'full'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567\n      - uses: actions/setup-go@0123456789abcdef0123456789abcdef01234567\n      - run: echo full\n",
+		"a test of presence":                         withSteps(env + "|\n          [ -n \"$SCOPE\" ] && ./build.sh\n"),
+		"a test whose result is dropped":             withSteps(env + "|\n          [ \"$SCOPE\" = full ]; ./build.sh\n"),
+		"a documentation skip in a script":           withSteps(env + "|\n          if [ \"$SCOPE\" = docs ]; then exit 0; fi\n          ./build.sh\n"),
+		"an echo by its path":                        withSteps(env + "|\n          /bin/echo \"$SCOPE\"\n"),
+		"an echo through command":                    withSteps(env + "|\n          command echo \"$SCOPE\"\n"),
+		"a test that only sleeps":                    withSteps(env + "|\n          [ \"$SCOPE\" = full ] && sleep 1\n"),
+		"a job if that names full apart":             strings.Replace(installLane, "needs.scope.outputs.scope != 'docs' }}", "needs.scope.outputs.scope != 'docs' && 'full' != '' }}", 1),
 	}
 	for name, text := range nominal {
 		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text})
@@ -207,9 +215,17 @@ func TestANominalReadOfTheScopeIsAFinding(t *testing.T) {
 		"a full-only step":         "      - if: needs.scope.outputs.scope == 'full'\n        run: make all\n",
 		"an action input":          "      - uses: example/qa@0123456789abcdef0123456789abcdef01234567\n        with:\n          scope: ${{ needs.scope.outputs.scope }}\n",
 	}
+	real["an action given the scope in env"] = "      - uses: example/qa@0123456789abcdef0123456789abcdef01234567\n        env:\n          SCOPE: ${{ needs.scope.outputs.scope }}\n"
+	real["a substitution in a print"] = "      - id: plan\n        env:\n          SCOPE: ${{ needs.scope.outputs.scope }}\n        run: |\n          echo \"args=$(./plan \"$SCOPE\")\" >> \"$GITHUB_OUTPUT\"\n"
+	real["a one-line case"] = env + "|\n          case \"$SCOPE\" in full) make all ;; esac\n"
 	for name, steps := range real {
 		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: withSteps(steps)}); len(got) != 0 {
 			t.Errorf("%s: findings %v, want none", name, got)
 		}
+	}
+
+	reusable := installLane + "  full:\n    needs: scope\n    if: needs.scope.outputs.scope == 'full'\n    uses: example/repo/.github/workflows/full.yml@0123456789abcdef0123456789abcdef01234567\n"
+	if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: reusable}); len(got) != 0 {
+		t.Errorf("a reusable workflow called only on a full run: findings %v, want none", got)
 	}
 }

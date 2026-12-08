@@ -192,15 +192,27 @@ func needsJob(body *yaml.Node, other string) bool {
 	return needing && slices.Contains(needs, other)
 }
 
-// choosesWork says whether a condition compares a reading of the scope with a value that picks
-// what runs: a comparison with 'docs' alone only skips documentation.
+// choosesWork says whether a condition compares a reading of the scope, with == or !=, with a
+// value that picks what runs: 'full' or 'changed'. A comparison with 'docs' alone only skips
+// documentation, and a 'full' that is not compared with the scope chooses nothing.
 func choosesWork(condition string, consults []string) bool {
 	text := compact(condition)
-	if !strings.Contains(text, "'full'") && !strings.Contains(text, "'changed'") && !strings.Contains(text, `"full"`) && !strings.Contains(text, `"changed"`) {
-		return false
+
+	return slices.ContainsFunc(consults, func(c string) bool {
+		reading := regexp.QuoteMeta(c)
+
+		return regexp.MustCompile(reading + `[=!]=['"](full|changed)['"]|['"](full|changed)['"][=!]=` + reading).MatchString(text)
+	})
+}
+
+// jobDoesWork says whether a job does more than prepare and print: it calls a reusable workflow,
+// or a step of it does work.
+func jobDoesWork(body *yaml.Node, steps []*yaml.Node) bool {
+	if _, uses := entry(body, "uses"); uses != nil {
+		return true
 	}
 
-	return slices.ContainsFunc(consults, func(c string) bool { return strings.Contains(text, c) })
+	return slices.ContainsFunc(steps, stepDoesWork)
 }
 
 // jobReadsScope says whether the scope chooses work the job does: its if: or a step's picks by
@@ -225,7 +237,7 @@ func jobReadsScope(body *yaml.Node, consult string) bool {
 			return true
 		}
 	}
-	if _, condition := entry(body, "if"); condition != nil && choosesWork(resolve(condition).Value, consults) && slices.ContainsFunc(stepList, stepDoesWork) {
+	if _, condition := entry(body, "if"); condition != nil && choosesWork(resolve(condition).Value, consults) && jobDoesWork(body, stepList) {
 		return true
 	}
 
@@ -236,6 +248,9 @@ func jobReadsScope(body *yaml.Node, consult string) bool {
 		}
 		if _, with := entry(step, "with"); with != nil && mentionsAny(with, consults) {
 			return true
+		}
+		if _, uses := entry(step, "uses"); uses != nil && !preparation(step) && len(append(envNames(body, consults), envNames(step, consults)...)) > 0 {
+			return true // an action reads its environment, as a script would
 		}
 		_, run := entry(step, "run")
 		if run == nil || run.Kind != yaml.ScalarNode {
@@ -257,11 +272,12 @@ func jobReadsScope(body *yaml.Node, consult string) bool {
 	return false
 }
 
-// stepDoesWork says whether a step does more than print: it runs an action, or its script runs a
-// command that is not a print or a no-op.
+// stepDoesWork says whether a step does more than prepare and print: it runs an action that is not
+// preparation (checkout, setup, cache, artifacts), or its script runs a command that is not a
+// print or a no-op.
 func stepDoesWork(step *yaml.Node) bool {
 	if _, uses := entry(step, "uses"); uses != nil {
-		return true
+		return !preparation(step)
 	}
 	_, run := entry(step, "run")
 	if run == nil || run.Kind != yaml.ScalarNode {
@@ -562,9 +578,7 @@ func scriptReadsScope(script string, consults, names []string) scopeRead {
 					names = append(names, m[1])
 				}
 			case commandTest:
-				if laterWork(commands[n+1:]) || (n == 0 && opensBlock(c.text) && blockWork(lines[i+1:])) {
-					read.chooses = true
-				}
+				read.chooses = testChoosesWork(c, commands[n+1:], n == 0, lines[i+1:])
 			case commandPrint:
 				if pipedIntoWork(commands[n+1:]) {
 					read.chooses = true
@@ -603,9 +617,45 @@ func refersTo(text string, names []string) bool {
 	})
 }
 
-// laterWork says whether a command after a test on its line does work.
-func laterWork(rest []command) bool {
-	return slices.ContainsFunc(rest, func(c command) bool { return classify(c.text) == commandWork })
+// choice matches a value of the scope that picks what runs.
+var choice = regexp.MustCompile(`\b(full|changed)\b`)
+
+// testChoosesWork says whether a test of the scope chooses work: it compares the scope with
+// 'full' or 'changed' (a test of presence, or of 'docs' alone, chooses nothing), and a command that
+// does work runs on its answer: chained after it with && or ||, in the arm of a one-line case, or,
+// for a test that opens an if, a loop or a case, anywhere in the block it opens. A test whose
+// answer a ; discards chooses nothing.
+func testChoosesWork(test command, rest []command, first bool, following []string) bool {
+	if first && firstWord(test.text) == "case" {
+		_, arm, oneLine := strings.Cut(test.text, " in ")
+		if oneLine && strings.TrimSpace(arm) != "" {
+			return choice.MatchString(arm) && classify(arm) == commandWork
+		}
+		block := blockLines(following)
+
+		return choice.MatchString(strings.Join(block, "\n")) && slices.ContainsFunc(block, lineDoesWork)
+	}
+	if !choice.MatchString(test.text) {
+		return false
+	}
+	if first && opensBlock(test.text) {
+		return slices.ContainsFunc(rest, func(c command) bool { return classify(c.text) == commandWork }) || slices.ContainsFunc(blockLines(following), lineDoesWork)
+	}
+	for _, c := range rest {
+		if c.sep == ";" {
+			return false
+		}
+		if classify(c.text) == commandWork {
+			return true
+		}
+	}
+
+	return false
+}
+
+// lineDoesWork says whether a line runs a command that is not a print or a no-op.
+func lineDoesWork(line string) bool {
+	return slices.ContainsFunc(splitCommands(line), func(c command) bool { return classify(c.text) == commandWork })
 }
 
 // pipedIntoWork says whether a print's output is piped into a command that does work.
@@ -632,11 +682,11 @@ func opensBlock(text string) bool {
 	return false
 }
 
-// blockWork says whether the body of the block opened on the line before the lines does work, up
-// to the fi, done or esac that closes it.
-func blockWork(lines []string) bool {
+// blockLines are the lines of the body of the block opened on the line before them, up to the
+// fi, done or esac that closes it.
+func blockLines(lines []string) []string {
 	depth := 0
-	for _, line := range lines {
+	for i, line := range lines {
 		for _, c := range splitCommands(line) {
 			switch firstWord(c.text) {
 			case "if", "while", "until", "for", "case", "select":
@@ -644,16 +694,13 @@ func blockWork(lines []string) bool {
 			case "fi", "done", "esac":
 				depth--
 				if depth < 0 {
-					return false
+					return lines[:i]
 				}
-			}
-			if classify(c.text) == commandWork {
-				return true
 			}
 		}
 	}
 
-	return false
+	return lines
 }
 
 func firstWord(text string) string {
@@ -705,20 +752,21 @@ func withoutComment(line string) string {
 	return line
 }
 
-// command is one simple command of a line, and whether a pipe feeds it.
+// command is one simple command of a line, and the separator before it: empty for the first, or
+// ;, &&, || or |. A command after | is fed by a pipe.
 type command struct {
-	text  string
-	piped bool
+	text, sep string
+	piped     bool
 }
 
 // splitCommands splits a line at ;, &&, || and |, outside quotes.
 func splitCommands(line string) []command {
 	var out []command
 	var quote byte
-	start, piped := 0, false
-	flush := func(end int, next bool) {
-		out = append(out, command{text: strings.TrimSpace(line[start:end]), piped: piped})
-		piped = next
+	start, sep := 0, ""
+	flush := func(end int, next string) {
+		out = append(out, command{text: strings.TrimSpace(line[start:end]), sep: sep, piped: sep == "|"})
+		sep = next
 	}
 	for i := 0; i < len(line); i++ {
 		b := line[i]
@@ -730,18 +778,18 @@ func splitCommands(line string) []command {
 		case b == '\'' || b == '"':
 			quote = b
 		case b == ';':
-			flush(i, false)
+			flush(i, ";")
 			start = i + 1
 		case (b == '&' || b == '|') && i+1 < len(line) && line[i+1] == b:
-			flush(i, false)
+			flush(i, line[i:i+2])
 			start = i + 2
 			i++
 		case b == '|':
-			flush(i, true)
+			flush(i, "|")
 			start = i + 1
 		}
 	}
-	flush(len(line), false)
+	flush(len(line), "")
 
 	return out
 }
@@ -755,8 +803,8 @@ const (
 	commandWork
 )
 
-// prints are the commands that only print or do nothing.
-var prints = []string{"echo", "printf", ":", "true", "cat", "tee"}
+// prints are the commands, by base name, that only print or do nothing.
+var prints = []string{"echo", "printf", ":", "true", "false", "sleep", "cat", "tee"}
 
 // keywords lead a command without being it.
 var keywords = []string{"if", "elif", "then", "else", "do", "while", "until", "!", "{", "(", "time"}
@@ -794,9 +842,20 @@ func classify(text string) int {
 	switch {
 	case len(words) == 0:
 		return commandAssign
-	case slices.Contains(prints, words[0]):
-		return commandPrint
+	}
+	for len(words) > 1 && slices.Contains(wrappers, words[0]) {
+		words = words[1:]
+		for len(words) > 1 && strings.HasPrefix(words[0], "-") {
+			words = words[1:]
+		}
+	}
+	name := words[0][strings.LastIndex(words[0], "/")+1:]
+	if slices.Contains(prints, name) && !strings.Contains(text, "$(") && !strings.Contains(text, "`") {
+		return commandPrint // a command substitution inside a print runs a command of its own
 	}
 
 	return commandWork
 }
+
+// wrappers run the command that follows them.
+var wrappers = []string{"command", "builtin", "env", "exec", "nohup"}
