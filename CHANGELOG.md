@@ -25,7 +25,7 @@
 
 - **`actionsqaci.scopedRun` reports a nominal read of the scope**: upgrading may turn a green run
   red. The scope must choose work: a print or a no-op of it (`echo`, `printf`, `:`, `true`,
-  `false`, `sleep`, `cat`, `tee`), a comment, a test of presence or of `docs` alone, a test whose
+  `false`, `sleep`, `cat`, `tee`, `break`, `continue`, `return`), a comment, a test of presence or of `docs` alone, a test whose
   answer a `;` discards, a test whose branches only print, and a step or job that runs on `'full'`
   and only prepares (checkout, setup, cache, artifacts) and prints are no read. A `case` counts
   only through an arm that names `full` or `changed`. An `if:` counts only when it compares the

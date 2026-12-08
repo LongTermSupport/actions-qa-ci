@@ -853,7 +853,7 @@ const (
 )
 
 // prints are the commands, by base name, that only print or do nothing.
-var prints = []string{"echo", "printf", ":", "true", "false", "sleep", "cat", "tee"}
+var prints = []string{"echo", "printf", ":", "true", "false", "sleep", "cat", "tee", "break", "continue", "return"}
 
 // keywords lead a command without being it.
 var keywords = []string{"if", "elif", "then", "else", "do", "while", "until", "!", "{", "(", "time"}

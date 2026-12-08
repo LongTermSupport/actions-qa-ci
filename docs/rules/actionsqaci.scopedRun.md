@@ -66,7 +66,7 @@ holds it to the standard:
     of the job, and a print into `$GITHUB_OUTPUT` to the step's output for the later steps' `if:`,
     `env` and scripts.
 
-  A print or a no-op (`echo`, `printf`, `:`, `true`, `false`, `sleep`, `cat`, `tee`, by base name
+  A print or a no-op (`echo`, `printf`, `:`, `true`, `false`, `sleep`, `cat`, `tee`, `break`, `continue`, `return`, by base name
   and through `command`, `builtin`, `env`, `exec` or `nohup`), a comment, an `env` entry nothing
   reads, a test of presence (`[ -n "$SCOPE" ]`) or of `docs` alone, a test whose answer a `;`
   discards, a test whose branches only print, a step or job that runs on `'full'` and only

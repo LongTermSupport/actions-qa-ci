@@ -199,6 +199,7 @@ func TestANominalReadOfTheScopeIsAFinding(t *testing.T) {
 		"a job env beside an action":                 strings.Replace(installLane, "    runs-on: ubuntu-24.04-arm\n", "    runs-on: ubuntu-24.04-arm\n    env:\n      SCOPE: ${{ needs.scope.outputs.scope }}\n", 1) + "      - uses: golangci/golangci-lint-action@0123456789abcdef0123456789abcdef01234567\n",
 		"a case whose full arm only prints":          withSteps(env + "|\n          case \"$SCOPE\" in\n            docs) exit 0 ;;\n            full) echo full ;;\n          esac\n"),
 		"a one-line case whose full arm only prints": withSteps(env + "|\n          case \"$SCOPE\" in docs) exit 0 ;; full) echo full ;; esac\n"),
+		"a loop that only prints and breaks":         withSteps(env + "|\n          while [ \"$SCOPE\" = full ]; do echo full; break; done\n"),
 		"a step if that is always true":              withSteps("      - if: needs.scope.outputs.scope == 'full' || true\n        run: make all\n"),
 	}
 	for name, text := range nominal {
