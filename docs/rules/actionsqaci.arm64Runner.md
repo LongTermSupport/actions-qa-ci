@@ -2,29 +2,38 @@
 
 ## What it forbids or requires
 
-A workflow that a code change starts (one triggered by `push`, `pull_request`,
-`pull_request_target` or `merge_group`) and that runs code runs some of that code on an arm64
-runner. A job runs code when it has a step with `run:` or `uses:`; at least one such job runs on
-arm64. A workflow started only by `workflow_call`, `schedule`, `workflow_dispatch`, `release` or
-another event is not judged, nor is one whose jobs run no step.
+A workflow that a push, a pull request or a merge group starts (one triggered by `push`,
+`pull_request`, `pull_request_target` or `merge_group`), and that has a job running steps, runs at
+least one such job on an arm64 runner. A job runs steps when it has a step with `run:` or `uses:`.
+The check does not try to tell whether those steps build or test anything: building and testing
+is why the rule exists, not what it reads. A workflow started only by `workflow_call`, `schedule`,
+`workflow_dispatch`, `release` or another event is not judged, nor is one whose jobs run no step.
+A push filtered to tags is still a push, and is judged.
 
 A runner is arm64 when one of its labels, compared without regard to case, is:
 
 - a GitHub-hosted arm64 label, which ends in `-arm` (`ubuntu-24.04-arm`, `ubuntu-22.04-arm`,
   `windows-11-arm`);
-- `macos-14`, `macos-15`, `macos-26` or `macos-latest` (Apple silicon; a `-large` or `-intel`
-  label is Intel);
+- `macos-14`, `macos-15`, `macos-26` or `macos-latest`, or a larger macOS label ending in
+  `-xlarge` (`macos-14-xlarge`, `macos-15-xlarge`, `macos-latest-xlarge`): Apple silicon. A
+  `-large` or `-intel` label is Intel;
 - `arm64` or `aarch64`, the label a self-hosted runner or a runner group names its architecture
   with. `self-hosted` alone, or with only an operating-system label, is not arm64.
 
-`runs-on: ${{ matrix.<key> }}`, or a list label written that way, is read from the matrix as
-GitHub expands it: every combination of the matrix's keys, less each combination an `exclude`
-entry matches in every key it names, with the key's value in each `include` entry added. A
-runner that cannot be read that way (an expression on `inputs`, a `fromJSON`, a matrix that is
-itself an expression) is not taken to be arm64, and the finding says so.
+An arm64 job with `continue-on-error` that is not plainly `false` (`true`, or an expression such
+as `${{ matrix.experimental }}`) does not count: its failure would be hidden, so arm64 would not
+be tested.
+
+A matrix reference in `runs-on`, in a label of a `runs-on` list, or in the `labels` of a group is
+read from the matrix as GitHub expands it: every combination of the matrix's keys, less each
+combination an `exclude` entry matches in every key it names, with the key's value in each
+`include` entry added. `matrix.<key>` and `matrix['<key>']` are read, and so is a field of a value
+that is a mapping (`matrix.platform.runner`, `matrix['platform']['runner']`). A runner that
+cannot be read that way (an expression on `inputs`, a `fromJSON`, a matrix that is itself an
+expression, a field a value does not have) is not taken to be arm64, and the finding says so.
 
 One finding is reported for the workflow, at its `jobs:` key, naming the workflow and its
-code-running jobs.
+step-running jobs.
 
 ## Hazard
 
@@ -36,7 +45,7 @@ release rather than a red check.
 
 ## Correct construction
 
-Run the code-running jobs on both architectures from a matrix:
+Run the jobs that build and test on both architectures from a matrix:
 
 ```yaml
 jobs:
@@ -54,16 +63,19 @@ jobs:
 
 A self-hosted runner names its architecture: `runs-on: [self-hosted, linux, arm64]`.
 
-A workflow that must not run on arm64 opts out in the project record, with the reason, as an
-exception for this identifier and the workflow's path:
+A workflow that builds and tests nothing (a labeler, a Pages deploy, a tag-only release that only
+uploads what another workflow built) is judged all the same, because the check cannot tell what
+its steps do. It takes an exception whose reason says so. So does a workflow that must not run on
+arm64. Either opts out in the project record, as an exception for this identifier and the
+workflow's path:
 
 ```yaml
 version: 1
 exceptions:
   - id: actionsqaci.arm64Runner
-    path: .github/workflows/release.yml
-    hazard: "The release job builds both archives on amd64 and runs nothing on arm64"
-    scope: "Only release.yml, which publishes the commit CI already tested on both architectures"
+    path: .github/workflows/labeler.yml
+    hazard: "The labeler runs actions/labeler on amd64 only and nothing on arm64"
+    scope: "Only labeler.yml, which labels pull requests and builds and tests nothing"
     decision: https://github.com/OWNER/REPO/issues/1
 ```
 
@@ -71,14 +83,21 @@ exceptions:
 
 An exception with a `path` excuses that workflow; one with no `path` excuses every workflow of
 the repository, for a project that has no arm64 runner to use. Either states the hazard, the scope
-and the decision, as `actionsqaci.unjustifiedException` requires. A job or step on the exception
-does not narrow it, because the finding is about the workflow as a whole.
+and the decision, as `actionsqaci.unjustifiedException` requires.
+
+An exception for this rule names no `job` or `step`. The finding is at the workflow's `jobs:` key,
+which is inside no job, so an exception that names a job or a step matches nothing: the finding
+stays, and `actionsqaci.staleException` reports the exception.
 
 ## Upstream
 
 First-party. The GitHub-hosted runner labels are those of "GitHub-hosted runners"
-(<https://docs.github.com/en/actions/reference/runners/github-hosted-runners>), and the matrix is
-expanded as "Running variations of jobs in a workflow" describes
+(<https://docs.github.com/en/actions/reference/runners/github-hosted-runners>) and of "Larger
+runners" (<https://docs.github.com/en/actions/reference/runners/larger-runners>), and the matrix
+is expanded as "Running variations of jobs in a workflow" describes
 (<https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations>).
-A job that calls a reusable workflow is not judged, because its runner is chosen in the called
-workflow (`dbf.json`, `arm64-runner-reusable-calls-not-judged`).
+What is not read is declared in `dbf.json`: a job that calls a reusable workflow, whose runner is
+chosen in the called workflow (`arm64-runner-reusable-calls-not-judged`); an include that
+overwrites another include's runner (`arm64-runner-include-overwrite-not-followed`); and a job's
+`if:`, so an arm64 job that no push or pull request runs still counts
+(`arm64-runner-job-condition-not-evaluated`).

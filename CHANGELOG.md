@@ -4,15 +4,25 @@
 
 ### Added
 
-- **`actionsqaci.arm64Runner`**: a workflow triggered by `push`, `pull_request`,
-  `pull_request_target` or `merge_group` that has a job running code (a `run:` or `uses:` step)
-  runs at least one such job on an arm64 runner: a GitHub-hosted label ending in `-arm`,
-  `macos-14`, `macos-15`, `macos-26` or `macos-latest`, or a self-hosted or group label `arm64` or
-  `aarch64`. `runs-on: ${{ matrix.<key> }}` is read from the matrix with its `include` and
-  `exclude` entries; a runner that cannot be read is not arm64, and the finding says so. It is on by
-  default, so a workflow that builds and tests only on amd64 is now a finding; a workflow that must
-  not run on arm64 takes an exception for the identifier in `.github/actions-qa-ci.yml` stating
-  why. A job that calls a reusable workflow is not judged.
+- **`actionsqaci.arm64Runner`**, on by default: upgrading may turn a green run red. A workflow
+  that a push, a pull request or a merge group starts (`push`, tag pushes included,
+  `pull_request`, `pull_request_target`, `merge_group`), and that has a job running steps (a
+  `run:` or `uses:` step), must run at least one such job on an arm64 runner. The check does not
+  tell whether the steps build or test anything, so a labeler, a Pages deploy or an upload-only
+  release is judged too.
+  - arm64 runners: a GitHub-hosted label ending in `-arm`; `macos-14`, `macos-15`, `macos-26`,
+    `macos-latest` or a `macos-*-xlarge` label (`-large` and `-intel` are Intel); or a self-hosted
+    or group label `arm64` or `aarch64`.
+  - A matrix reference in `runs-on`, a `runs-on` list or a group's `labels` (`matrix.<key>`,
+    `matrix['<key>']`, or a field such as `matrix.platform.runner`) is read from the matrix with
+    its `include` and `exclude` entries. A runner that cannot be read is not arm64, and the finding
+    says so.
+  - An arm64 job with `continue-on-error` does not count, because its failure is hidden.
+  - A workflow that builds and tests nothing, or must not run on arm64, takes an exception for the
+    identifier in `.github/actions-qa-ci.yml` stating why, by `path` or for the whole repository.
+    The exception names no `job` or `step`: one that does matches nothing and is reported stale.
+  - A job that calls a reusable workflow is not judged, and a job's `if:` is not read (both
+    declared in `dbf.json`).
 
 ## 0.3.0 — 2026-12-05
 

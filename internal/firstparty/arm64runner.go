@@ -22,7 +22,7 @@ const Arm64Runner = finding.ToolPrefix + ".arm64Runner"
 func arm64RunnerRule() registry.Rule {
 	return registry.Rule{
 		ID:      Arm64Runner,
-		Summary: "A workflow that builds or tests code runs it on arm64 as well, unless the project record opts out with a reason",
+		Summary: "A workflow that a push, pull request or merge group starts, and that has a job running steps, runs at least one such job on arm64, unless the project record opts out with a reason",
 		Check:   CheckArm64Runner,
 	}
 }
@@ -31,15 +31,23 @@ func arm64RunnerRule() registry.Rule {
 // by any of them is judged.
 var codeEvents = []string{"push", "pull_request", "pull_request_target", "merge_group"}
 
-// armHostedMacOS are the GitHub-hosted macOS labels that run on Apple silicon. A -large or -intel
-// label runs on Intel and is not among them.
+// armHostedMacOS are the GitHub-hosted standard macOS labels that run on Apple silicon. A -large
+// or -intel label runs on Intel and is not among them; an -xlarge label is Apple silicon
+// (armHostedMacOSXLarge).
 var armHostedMacOS = []string{"macos-14", "macos-15", "macos-26", "macos-latest"}
+
+// armHostedMacOSXLarge matches the GitHub-hosted larger macOS labels that run on Apple silicon.
+var armHostedMacOSXLarge = regexp.MustCompile(`^macos-[a-z0-9.]+-xlarge$`)
 
 // armArchLabels are the labels a self-hosted runner, or a runner group, names its architecture with.
 var armArchLabels = []string{"arm64", "aarch64"}
 
-// matrixValue matches a runs-on, or one label of it, that is a single matrix value.
-var matrixValue = regexp.MustCompile(`^\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}$`)
+// matrixReference matches a runs-on, or one label of it, that is a single matrix value or a field
+// of one: matrix.<key>, matrix['<key>'], and further .<field> or ['<field>'] after it.
+var matrixReference = regexp.MustCompile(`^\$\{\{\s*matrix((?:\s*\.\s*[A-Za-z_][A-Za-z0-9_-]*|\s*\[\s*'[^']*'\s*\])+)\s*\}\}$`)
+
+// matrixSegment is one .<name> or ['<name>'] of a matrix reference.
+var matrixSegment = regexp.MustCompile(`\.\s*([A-Za-z_][A-Za-z0-9_-]*)|\[\s*'([^']*)'\s*\]`)
 
 // maxCombinations bounds the matrix a runner is resolved from; GitHub itself runs at most 256 jobs
 // of one matrix, so a matrix larger than this is not read.
@@ -49,13 +57,40 @@ const maxCombinations = 4096
 func armLabel(label string) bool {
 	label = strings.ToLower(strings.TrimSpace(label))
 
-	return strings.HasSuffix(label, "-arm") || slices.Contains(armHostedMacOS, label) || slices.Contains(armArchLabels, label)
+	return strings.HasSuffix(label, "-arm") || slices.Contains(armHostedMacOS, label) ||
+		armHostedMacOSXLarge.MatchString(label) || slices.Contains(armArchLabels, label)
+}
+
+// matrixPath is the key and the fields a matrix reference names, or nil when the text is not one.
+func matrixPath(text string) []string {
+	reference := matrixReference.FindStringSubmatch(strings.TrimSpace(text))
+	if reference == nil {
+		return nil
+	}
+	var path []string
+	for _, segment := range matrixSegment.FindAllStringSubmatch(reference[1], -1) {
+		path = append(path, segment[1]+segment[2])
+	}
+
+	return path
+}
+
+// mayFailUnseen says whether a job's failure is hidden from the run: it has a continue-on-error
+// that is not plainly false (true, or an expression that may be true).
+func mayFailUnseen(job *yaml.Node) bool {
+	key, value := entry(job, "continue-on-error")
+	if key == nil {
+		return false
+	}
+
+	return value == nil || value.Kind != yaml.ScalarNode || strings.TrimSpace(value.Value) != "false"
 }
 
 // CheckArm64Runner is the check on one workflow that a push, a pull request or a merge queue
-// starts: a finding at its jobs key when it has a job that runs code (a run: or a uses: step)
-// and none of those jobs runs on an arm64 runner. A job that calls a reusable workflow is not
-// judged, because its runner is chosen in the called workflow.
+// starts: a finding at its jobs key when it has a job that runs steps (a run: or a uses: step)
+// and none of those jobs runs on an arm64 runner. An arm64 job that may fail unseen
+// (continue-on-error) does not count. A job that calls a reusable workflow is not judged, because
+// its runner is chosen in the called workflow.
 func CheckArm64Runner(file string) ([]finding.Finding, error) {
 	top, err := readWorkflow(file)
 	if err != nil || top == nil {
@@ -70,22 +105,24 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 		return nil, nil
 	}
 
-	var code, unread []string
+	var stepping, unread, continuing []string
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
 		id, body := jobs.Content[i].Value, resolve(jobs.Content[i+1])
 		if written(body, "uses") || !runsCode(body) {
 			continue
 		}
+		stepping = append(stepping, id)
 		arm, readable := runsOnArm(body)
-		if arm {
+		switch {
+		case arm && !mayFailUnseen(body):
 			return nil, nil
-		}
-		code = append(code, id)
-		if !readable {
+		case arm:
+			continuing = append(continuing, "job "+id+" runs on arm64 but has continue-on-error")
+		case !readable:
 			unread = append(unread, "job "+id)
 		}
 	}
-	if len(code) == 0 {
+	if len(stepping) == 0 {
 		return nil, nil
 	}
 
@@ -93,11 +130,14 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 	if _, named := entry(top, "name"); named != nil && named.Kind == yaml.ScalarNode && named.Value != "" {
 		name = fmt.Sprintf("%s (%s)", named.Value, file)
 	}
-	message := fmt.Sprintf("workflow %s builds or tests code in jobs %s and runs none of it on arm64. Run a code-running job on arm64 as well, for example strategy: {matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}} with runs-on: ${{ matrix.runner }}", name, strings.Join(code, ", "))
+	message := fmt.Sprintf("workflow %s runs steps in jobs %s and runs none of them on arm64, so what it builds or tests is never tried there. Run one of them on arm64 as well, for example strategy: {matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}} with runs-on: ${{ matrix.runner }}", name, strings.Join(stepping, ", "))
+	if len(continuing) > 0 {
+		message += fmt.Sprintf(". %s, so its failure would be hidden and it does not count", strings.Join(continuing, "; "))
+	}
 	if len(unread) > 0 {
 		message += fmt.Sprintf(". The runner of %s could not be read (an expression this check does not resolve), so it is not taken to be arm64", strings.Join(unread, ", "))
 	}
-	message += fmt.Sprintf(". If the workflow must not run on arm64, an exception for %s with this path in %s declares it and states why, as `actions-qa rule-doc %s` shows", Arm64Runner, record.Path, Arm64Runner)
+	message += fmt.Sprintf(". A workflow that builds and tests nothing, or must not run on arm64, takes an exception for %s in %s with this path and no job or step, stating why, as `actions-qa rule-doc %s` shows", Arm64Runner, record.Path, Arm64Runner)
 	f, err := newFinding(Arm64Runner, file, jobsKey.Line, jobsKey.Column, message)
 	if err != nil {
 		return nil, err
@@ -128,11 +168,11 @@ func runsOnArm(job *yaml.Node) (bool, bool) {
 	}
 	values, readable := []*yaml.Node{runsOn}, true
 	if runsOn.Kind == yaml.ScalarNode && strings.Contains(runsOn.Value, "${{") {
-		key := matrixValue.FindStringSubmatch(strings.TrimSpace(runsOn.Value))
-		if key == nil {
+		path := matrixPath(runsOn.Value)
+		if path == nil {
 			return false, false
 		}
-		values, readable = matrixValues(job, key[1])
+		values, readable = resolveMatrix(job, path)
 	}
 
 	for _, value := range values {
@@ -159,34 +199,54 @@ func labelSets(job, value *yaml.Node) ([][]string, bool) {
 
 		return [][]string{{value.Value}}, true
 	case yaml.SequenceNode:
-		return listLabelSets(job, value)
+		return listLabelSets(job, value.Content)
 	case yaml.MappingNode:
-		labels, stated := list(value, "labels")
-		if !stated {
+		_, labels := entry(value, "labels")
+		switch {
+		case labels == nil:
 			return [][]string{nil}, true
+		case labels.Kind == yaml.ScalarNode:
+			return listLabelSets(job, []*yaml.Node{labels})
+		case labels.Kind == yaml.SequenceNode:
+			return listLabelSets(job, labels.Content)
 		}
-		if slices.ContainsFunc(labels, func(label string) bool { return strings.Contains(label, "${{") }) {
-			return nil, false
-		}
-
-		return [][]string{labels}, true
 	}
 
 	return nil, false
 }
 
-// listLabelSets are the label sets of a runs-on list, one for each value of a label that is a
-// matrix value.
-func listLabelSets(job, value *yaml.Node) ([][]string, bool) {
+// resolveMatrix is the values a matrix reference takes: the values of its key, and of each the
+// field its further segments name. The second result is false when some value could not be read,
+// including a value that is not a mapping holding the field.
+func resolveMatrix(job *yaml.Node, path []string) ([]*yaml.Node, bool) {
+	values, readable := matrixValues(job, path[0])
+	for _, field := range path[1:] {
+		var next []*yaml.Node
+		for _, value := range values {
+			if _, inner := entry(value, field); inner != nil {
+				next = append(next, inner)
+			} else {
+				readable = false
+			}
+		}
+		values = next
+	}
+
+	return values, readable
+}
+
+// listLabelSets are the label sets of a list of runner labels, one for each value of a label that
+// is a matrix reference.
+func listLabelSets(job *yaml.Node, items []*yaml.Node) ([][]string, bool) {
 	sets, readable := [][]string{{}}, true
-	for _, item := range value.Content {
+	for _, item := range items {
 		item = resolve(item)
 		if item.Kind != yaml.ScalarNode {
 			return nil, false
 		}
 		choices := []string{item.Value}
-		if key := matrixValue.FindStringSubmatch(strings.TrimSpace(item.Value)); key != nil {
-			nodes, ok := matrixValues(job, key[1])
+		if path := matrixPath(item.Value); path != nil {
+			nodes, ok := resolveMatrix(job, path)
 			readable = readable && ok
 			choices = nil
 			for _, node := range nodes {
