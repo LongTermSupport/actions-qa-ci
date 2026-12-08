@@ -25,6 +25,10 @@
 
 ### Fixed
 
+- **`update-tools.yml` and `release.yml` commit through the API, so the commit is signed**
+  ([issue 88](https://github.com/LongTermSupport/actions-qa-ci/issues/88)): a main that requires signed
+  commits refused the unsigned commit git pushed as the bot. The branch is reset with the git refs API
+  and the commit made with `createCommitOnBranch`, which GitHub signs.
 - **The `actionsqaci.scopedRun` missing-gate finding names the section for a workflow that narrows its
   own work** ([issue 77](https://github.com/LongTermSupport/actions-qa-ci/issues/77), second fault):
   a repository with its own scope decision is pointed to "A repository with a scope gate of its own"

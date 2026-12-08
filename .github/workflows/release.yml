@@ -203,15 +203,19 @@ jobs:
         run: |
           cp "$RUNNER_TEMP/release/CHANGELOG.md" CHANGELOG.md
           cp "$RUNNER_TEMP/release/VERSION" VERSION
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b chore/release
-          git add CHANGELOG.md VERSION
-          git commit -m "Release v$NEXT"
-          credentials="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          echo "::add-mask::$credentials"
+          base="$(git rev-parse HEAD)"
           # The branch belongs to this workflow and is rebuilt from main each run.
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $credentials" push --force origin chore/release
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/chore/release" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/chore/release" -f sha="$base" -F force=true > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/chore/release -f sha="$base" > /dev/null
+          fi
+          # A commit made through the API is signed by GitHub, which the protection of main requires
+          # of every commit of a pull request; a commit pushed with git here would be unsigned.
+          jq -n --arg repo "$GITHUB_REPOSITORY" --arg head "$base" --arg headline "Release v$NEXT" \
+            --arg changelog "$(base64 -w0 CHANGELOG.md)" --arg version "$(base64 -w0 VERSION)" \
+            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }", variables: {input: {branch: {repositoryNameWithOwner: $repo, branchName: "chore/release"}, expectedHeadOid: $head, message: {headline: $headline}, fileChanges: {additions: [{path: "CHANGELOG.md", contents: $changelog}, {path: "VERSION", contents: $version}]}}}}' \
+            | gh api graphql --input - > /dev/null
 
       - name: Open the pull request, or bring the open one up to date
         env:

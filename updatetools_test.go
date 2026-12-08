@@ -177,7 +177,7 @@ func TestTheUpdateWorkflowProposesTheChangelogEntryWithTheManifest(t *testing.T)
 		"the bump records the move":      {"Move the tools that have a release past the cooldown", "--changelog CHANGELOG.md"},
 		"the proposal keeps the file":    {"Keep the proposal", `cp CHANGELOG.md "$RUNNER_TEMP/proposal/CHANGELOG.md"`},
 		"the proposal restores the file": {"Commit the proposal to chore/update-tools", `cp "$RUNNER_TEMP/proposal/CHANGELOG.md" CHANGELOG.md`},
-		"the proposal commits the file":  {"Commit the proposal to chore/update-tools", "git add internal/toolchain/manifest.json go.mod go.sum CHANGELOG.md"},
+		"the proposal commits the file":  {"Commit the proposal to chore/update-tools", `files="internal/toolchain/manifest.json go.mod go.sum CHANGELOG.md"`},
 		"the library move is asked for":  {libraryStep, "modules bump --gomod go.mod --module github.com/rhysd/actionlint --changelog CHANGELOG.md"},
 		"the library is moved by go get": {libraryStep, `go get "$target"`},
 		"the move is noticed in go.mod":  {"Say what moved", "git diff --quiet -- internal/toolchain/manifest.json go.mod"},
@@ -198,5 +198,48 @@ func TestTheUpdateWorkflowProposesTheChangelogEntryWithTheManifest(t *testing.T)
 				t.Errorf("step %q does not contain %q:\n%s", step[0], step[1], run)
 			}
 		})
+	}
+}
+
+// The protection of main requires every commit of a pull request to be signed. A commit a workflow
+// pushes with git carries no signature, so the pull request could never merge; a commit made through
+// the API with the workflow token is signed by GitHub. Both workflows that open a pull request make
+// theirs that way and push nothing with git.
+func TestTheWorkflowsThatOpenAPullRequestCommitThroughTheAPI(t *testing.T) {
+	for _, c := range []struct{ file, step string }{
+		{".github/workflows/update-tools.yml", "Commit the proposal to chore/update-tools"},
+		{".github/workflows/release.yml", "Commit the cut to chore/release"},
+	} {
+		content, err := os.ReadFile(c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var workflow struct {
+			Jobs map[string]struct {
+				Steps []struct {
+					Name string `yaml:"name"`
+					Run  string `yaml:"run"`
+				} `yaml:"steps"`
+			} `yaml:"jobs"`
+		}
+		if err := yaml.Unmarshal(content, &workflow); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, s := range workflow.Jobs["propose"].Steps {
+			if s.Name != c.step {
+				continue
+			}
+			found = true
+			if !strings.Contains(s.Run, "createCommitOnBranch") {
+				t.Errorf("%s: step %q does not commit through createCommitOnBranch, so its commit is not signed", c.file, c.step)
+			}
+			if strings.Contains(s.Run, "git push") || strings.Contains(s.Run, "git commit") {
+				t.Errorf("%s: step %q commits or pushes with git, which leaves the commit unsigned", c.file, c.step)
+			}
+		}
+		if !found {
+			t.Errorf("%s has no step %q in its propose job", c.file, c.step)
+		}
 	}
 }
