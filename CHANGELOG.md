@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-08
+
 ### Added
 
 - **`actionsqaci.scopedRun` has an honest form for work no change scope can narrow**, declared
