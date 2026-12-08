@@ -14,6 +14,15 @@
   still not judged, and the gap is declared in `dbf.json`. A project that adopts this release adds
   an exception for each job it keeps off arm64, or moves the job to a matrix.
 
+### Added
+
+- **`actionsqaci.armProtection`, under `check --online`, with no record entry needed**
+  ([issue 83](https://github.com/LongTermSupport/actions-qa-ci/issues/83)): the default branch
+  requires at least one status check; a job with an arm64 leg has that leg required whenever another
+  leg of it is; and every required check is one some job of a pull request workflow reports (a
+  stale name is a finding). It runs as a second online lane, `armProtection`, beside
+  `requiredChecksOnline`. An unreadable protection is no verdict, never clean.
+
 ### Fixed
 
 - **`update-tools.yml` and `release.yml` start CI on the branch they open**

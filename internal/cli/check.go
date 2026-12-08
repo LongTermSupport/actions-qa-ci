@@ -104,9 +104,9 @@ func runCheck(env Env, arguments checkArguments, stdout, stderr io.Writer) int {
 		if code != ExitOK {
 			return code
 		}
-		available = append(slices.Clone(env.Lanes), online)
-	} else if slices.Contains(arguments.lanes, onlineLaneName) {
-		return refusal(stderr, "the lane "+onlineLaneName+" compares with the real branch protection and needs --online")
+		available = append(slices.Clone(env.Lanes), online...)
+	} else if slices.Contains(arguments.lanes, onlineLaneName) || slices.Contains(arguments.lanes, armProtectionLaneName) {
+		return refusal(stderr, "the lanes "+onlineLaneName+" and "+armProtectionLaneName+" compare with the real branch protection and need --online")
 	}
 
 	lanes, problem := chooseLanes(available, arguments.lanes)

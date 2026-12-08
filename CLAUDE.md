@@ -138,6 +138,7 @@ its page offline.
 - `actionsqaci.actionlint.workflow-call` — A reusable-workflow call passes the inputs and secrets the callee declares
 - `actionsqaci.agentSummaryCurrent` — The generated region of CLAUDE.md or AGENTS.md lists the defences this build has and what the project record narrows
 - `actionsqaci.arm64Runner` — Every job that runs steps, in every workflow whatever starts it, runs on arm64, unless the project record opts that job out with a reason
+- `actionsqaci.armProtection` — Under --online: the default branch is protected with required status checks, each job that has an arm64 leg has it required whenever another leg of it is, and every required check is one some job produces
 - `actionsqaci.docsOnlyPush` — A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa scope that every other job skips on
 - `actionsqaci.inlineSuppression` — No comment tells zizmor, ratchet or ShellCheck to leave a finding out
 - `actionsqaci.lintCoverage` — Every git-tracked file that is workflow-shaped or action-shaped is analysed, or declared unanalysed with a justification
