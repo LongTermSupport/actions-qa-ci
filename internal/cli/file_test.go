@@ -140,7 +140,7 @@ concurrency:
   group: ci-${{ github.ref }}
 jobs:
   build:
-    runs-on: [self-hosted, pool-a]
+    runs-on: [self-hosted, pool-a, arm64]
     steps:
       - run: echo hello
 `

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- **`actionsqaci.arm64Runner`**: a workflow triggered by `push`, `pull_request`,
+  `pull_request_target` or `merge_group` that has a job running code (a `run:` or `uses:` step)
+  runs at least one such job on an arm64 runner: a GitHub-hosted label ending in `-arm`,
+  `macos-14`, `macos-15`, `macos-26` or `macos-latest`, or a self-hosted or group label `arm64` or
+  `aarch64`. `runs-on: ${{ matrix.<key> }}` is read from the matrix with its `include` and
+  `exclude` entries; a runner that cannot be read is not arm64, and the finding says so. It is on by
+  default, so a workflow that builds and tests only on amd64 is now a finding; a workflow that must
+  not run on arm64 takes an exception for the identifier in `.github/actions-qa-ci.yml` stating
+  why. A job that calls a reusable workflow is not judged.
+
 ## 0.3.0 — 2026-12-05
 
 ### Added

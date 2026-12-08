@@ -245,6 +245,13 @@ check. `docsOnly.inputs` names documentation files the build or the tests read, 
 may take back in, and `docsOnly.exempt` names a workflow that must run for documentation; each
 entry states its reason and must name a tracked file. Each page says what is read and how.
 
+`actionsqaci.arm64Runner` holds code to arm64: a workflow that a push, a pull request or a merge
+queue starts, and that has a job running a `run:` or `uses:` step, runs at least one such job on
+an arm64 runner (a `-arm` GitHub-hosted label, an Apple-silicon `macos-*` label, or a self-hosted
+or group label `arm64` or `aarch64`, read through a `matrix` as GitHub expands it). A workflow
+that must not run on arm64 opts out with an exception for that identifier in the record, stating
+why.
+
 The other sections the design gives the record arrive with the checks that use them.
 
 ### Exit codes

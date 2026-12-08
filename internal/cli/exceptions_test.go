@@ -21,7 +21,7 @@ jobs:
       - name: Tag
         run: echo tag
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - run: echo verify
 `

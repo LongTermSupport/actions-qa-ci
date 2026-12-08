@@ -63,6 +63,10 @@
       "description": "actionsqaci.workflowRunFanout reads a job's if: as text: a comparison of github.event.workflow_run.conclusion with == or contains() is an allowlist and one with != or !contains() a denylist. The expression is not evaluated, so a condition that names the conclusion with == and is still true for a cancelled run through another branch of an || is taken as gated."
     },
     {
+      "id": "arm64-runner-reusable-calls-not-judged",
+      "description": "actionsqaci.arm64Runner does not judge a job that calls a reusable workflow (jobs.<id>.uses), because its runner is chosen in the called workflow, which is not read; a workflow whose only code-running jobs are such calls is no finding, so a called workflow that runs only on amd64 is not seen from its caller. A matrix include that overwrites a runner an earlier include added is not followed either, so that runner is still counted."
+    },
+    {
       "id": "release-sbom-absent",
       "description": "A release publishes the two bundles, checksums.txt and install.sh, but no SBOM: the bundle's contents are named only by the manifest the program embeds and the licences it carries."
     },

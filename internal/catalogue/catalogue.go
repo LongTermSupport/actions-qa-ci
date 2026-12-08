@@ -118,6 +118,13 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Covers:  check.Workflows,
 		},
 		{
+			// A workflow a code change starts builds and tests on arm64 as well.
+			Name:    "arm64Runner",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckArm64Runner,
+			Covers:  check.Workflows,
+		},
+		{
 			Name:    "nativeSuppressionConfig",
 			Selects: check.IsNativeSuppressionConfig,
 			Run:     firstparty.CheckNativeSuppressionConfig,

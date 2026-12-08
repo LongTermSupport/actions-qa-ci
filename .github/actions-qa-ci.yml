@@ -16,3 +16,12 @@ fullRun:
     - internal/installscript/**
     - internal/release/**
     - licences/**
+
+exceptions:
+  # The release gate builds and tests on amd64 alone. The commit it publishes is the push to main
+  # that ci.yml also runs on, on both architectures, and the build cross-compiles both bundles.
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/release.yml
+    hazard: "The release gate tests the commit it publishes on amd64 only, so an arm64-only failure is not caught by release.yml itself"
+    scope: "Only release.yml: ci.yml runs on the same push to main on ubuntu-24.04-arm, and scripts/build-release.sh cross-compiles the linux_arm64 bundle"
+    decision: "Owner: release.yml takes an exception instead of an arm64 twin of its gate job, as the arm64 coverage of the published commit comes from ci.yml"

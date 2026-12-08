@@ -47,7 +47,7 @@ func Rules(known func(id string) bool) []registry.Rule {
 		ID:      RequiredChecks,
 		Summary: "Every status check the project record requires is the name of a job in a workflow triggered on pull_request",
 		Check:   CheckRequiredChecks(known),
-	}, lintCoverageRule(known)}
+	}, lintCoverageRule(known), arm64RunnerRule()}
 	return append(rules, TriggerRules(known)...)
 }
 
