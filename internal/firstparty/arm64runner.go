@@ -87,11 +87,13 @@ func matrixPath(text string) []string {
 // value that is an expression and so not known.
 type leg map[string]*yaml.Node
 
-// legs are the combinations a job runs as. complete says every key of every combination is known:
-// no include is an expression, so a key missing from a combination is truly absent there.
+// legs are the combinations a job runs as. complete says every key of every combination is known,
+// so a key missing from a combination is truly absent there. includesKnown is false when an
+// include is an expression, which may add combinations that are not among these.
 type legs struct {
-	combinations []leg
-	complete     bool
+	combinations  []leg
+	complete      bool
+	includesKnown bool
 }
 
 // lookup is the value a matrix reference takes in a leg, or nil when the leg has no such key or
@@ -137,7 +139,7 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 		case counted:
 			return nil, nil
 		case arm:
-			continuing = append(continuing, "job "+id+" runs on arm64 but has continue-on-error, on the job or on each of its steps that run code")
+			continuing = append(continuing, "job "+id+" runs on arm64 but its failure there is hidden: the job has continue-on-error, or no step of it beyond preparation (checkout, setup, cache, artifacts) runs code without continue-on-error")
 		case !readable:
 			unread = append(unread, "job "+id)
 		}
@@ -152,7 +154,7 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 	}
 	message := fmt.Sprintf("workflow %s runs steps in jobs %s and runs none of them on arm64, so what it builds or tests is never tried there. Run one of them on arm64 as well, for example strategy: {matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}} with runs-on: ${{ matrix.runner }}", name, strings.Join(stepping, ", "))
 	if len(continuing) > 0 {
-		message += fmt.Sprintf(". %s, so its failure would be hidden and it does not count", strings.Join(continuing, "; "))
+		message += fmt.Sprintf(". %s, so it does not count", strings.Join(continuing, "; "))
 	}
 	if len(unread) > 0 {
 		message += fmt.Sprintf(". The runner of %s could not be read (an expression this check does not resolve), so it is not taken to be arm64", strings.Join(unread, ", "))
@@ -167,10 +169,11 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 }
 
 // judgeJob reads a job leg by leg. counted says some leg runs on arm64 and fails visibly; arm says
-// some leg runs on arm64 at all; readable is false when the runner of some leg could not be read.
+// some leg runs on arm64 at all; readable is false when the runner of some leg could not be read,
+// or an include is an expression and so may add legs that are not read.
 func judgeJob(job *yaml.Node) (bool, bool, bool) {
 	expanded := matrixLegs(job)
-	arm, readable := false, true
+	arm, readable := false, expanded.includesKnown
 	for _, l := range expanded.combinations {
 		onArm, ok := legOnArm(job, l)
 		readable = readable && ok
@@ -208,14 +211,37 @@ func codeSteps(job *yaml.Node) []*yaml.Node {
 	return code
 }
 
+// preparationActions are the actions that only prepare a job (fetch the code, install a toolchain,
+// restore a cache, move artifacts), by their name before the @, lower-cased; a name ending in /
+// stands for every action under it, and actions/setup- for every setup action.
+var preparationActions = []string{"actions/checkout", "actions/cache", "actions/cache/", "actions/upload-artifact", "actions/download-artifact"}
+
+// preparation says whether a step only prepares the job: it uses one of preparationActions or an
+// actions/setup-* action.
+func preparation(step *yaml.Node) bool {
+	_, uses := entry(step, "uses")
+	if uses == nil || uses.Kind != yaml.ScalarNode {
+		return false
+	}
+	name := strings.ToLower(strings.TrimSpace(uses.Value))
+	if at := strings.IndexByte(name, '@'); at >= 0 {
+		name = name[:at]
+	}
+
+	return strings.HasPrefix(name, "actions/setup-") || slices.ContainsFunc(preparationActions, func(action string) bool {
+		return name == action || (strings.HasSuffix(action, "/") && strings.HasPrefix(name, action))
+	})
+}
+
 // mayFailUnseen says whether a leg of a job may fail without failing the run: the job's
-// continue-on-error may be true in that leg, or every step that runs code has one that may be.
+// continue-on-error may be true in that leg, or no step that runs code, beyond preparation, has
+// one that is not.
 func mayFailUnseen(job *yaml.Node, l leg, complete bool) bool {
 	if continues(job, l, complete) {
 		return true
 	}
 
-	return !slices.ContainsFunc(codeSteps(job), func(step *yaml.Node) bool { return !continues(step, l, complete) })
+	return !slices.ContainsFunc(codeSteps(job), func(step *yaml.Node) bool { return !preparation(step) && !continues(step, l, complete) })
 }
 
 // continues says whether a job's or a step's continue-on-error may be true in a leg. Absent or
@@ -345,11 +371,11 @@ func listLabels(items []*yaml.Node, l leg) ([]string, bool) {
 // (itself an expression, an exclude that is or that compares a value not known, more combinations
 // than maxCombinations) is one leg with no values, so any reference to it cannot be read.
 func matrixLegs(job *yaml.Node) legs {
-	opaque := legs{combinations: []leg{{}}}
+	opaque := legs{combinations: []leg{{}}, includesKnown: true}
 	_, strategy := entry(job, "strategy")
 	_, matrix := entry(strategy, "matrix")
 	if matrix == nil {
-		return legs{combinations: []leg{{}}, complete: true}
+		return legs{combinations: []leg{{}}, complete: true, includesKnown: true}
 	}
 	if matrix.Kind != yaml.MappingNode {
 		return opaque
@@ -395,37 +421,34 @@ func matrixLegs(job *yaml.Node) legs {
 		return opaque
 	}
 	if includes == nil {
-		return legs{combinations: combinations, complete: true}
+		return legs{combinations: combinations, complete: true, includesKnown: true}
 	}
 	if includes.Kind != yaml.SequenceNode {
 		return legs{combinations: combinations}
 	}
 	complete := true
+	var standalone []leg
 	for _, include := range includes.Content {
 		include = resolve(include)
 		if include.Kind != yaml.MappingNode {
-			complete = false
-
-			continue
+			return legs{combinations: append(combinations, standalone...)}
 		}
-		if len(original) == 0 {
-			// A matrix of includes alone runs each include as a combination of its own.
-			combinations = append(combinations, ownLeg(include))
-
-			continue
-		}
-		var certain bool
-		combinations, certain = included(combinations, include, original)
+		added, certain := included(combinations, include, original)
 		complete = complete && certain
+		if !added {
+			standalone = append(standalone, ownLeg(include))
+		}
 	}
 
-	return legs{combinations: combinations, complete: complete}
+	return legs{combinations: append(combinations, standalone...), complete: complete, includesKnown: true}
 }
 
-// included adds one include entry to the combinations: to each whose original values it leaves
-// as they are, or as a combination of its own when it fits none. The second result is false when
-// the entry was compared with a value that is not known, so where it went is not certain.
-func included(combinations []leg, include *yaml.Node, original []string) ([]leg, bool) {
+// included adds one include entry to the original combinations (the product less its excludes):
+// to each whose original values it leaves as they are, overwriting a value an earlier include
+// added. The first result says it was added to any; one that was not becomes a combination of its
+// own, which no later include is added to. The second result is false when the entry was compared
+// with a value that is not known, so where it went is not certain.
+func included(combinations []leg, include *yaml.Node, original []string) (bool, bool) {
 	added, certain := false, true
 	for _, combination := range combinations {
 		fits := true
@@ -451,11 +474,7 @@ func included(combinations []leg, include *yaml.Node, original []string) ([]leg,
 		}
 		added = true
 	}
-	if added {
-		return combinations, certain
-	}
-
-	return append(combinations, ownLeg(include)), certain
+	return added, certain
 }
 
 // ownLeg is the combination an include entry makes by itself.

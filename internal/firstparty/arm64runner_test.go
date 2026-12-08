@@ -18,6 +18,7 @@ const (
 	saysNone       = "runs none of them on arm64"
 	saysUnread     = "could not be read"
 	saysContinuing = "continue-on-error"
+	saysHidden     = "job test runs on arm64 but its failure there is hidden"
 )
 
 // expectArm64 asserts the verdict of the rule on one workflow: no finding when it runs on arm64,
@@ -70,6 +71,7 @@ var (
     runs-on: macos-latest
     steps:
       - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b
+      - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9
 `)
 	greenDocsOnly = pushed(`  note:
     runs-on: ubuntu-latest
@@ -352,7 +354,7 @@ func TestArm64RunnerDoesNotCountAnArm64JobThatMayFailUnseen(t *testing.T) {
 	}
 	for name, c := range cases {
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
-		expectArm64(t, name, got, c.arm, "job test runs on arm64 but has "+saysContinuing)
+		expectArm64(t, name, got, c.arm, saysHidden)
 	}
 }
 
@@ -379,7 +381,7 @@ func TestArm64RunnerReadsAMatrixContinueOnErrorForEachCombination(t *testing.T) 
 	}
 	for name, c := range cases {
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
-		expectArm64(t, name, got, c.arm, "job test runs on arm64 but has "+saysContinuing)
+		expectArm64(t, name, got, c.arm, saysHidden)
 	}
 }
 
@@ -394,9 +396,17 @@ func TestArm64RunnerReadsTheContinueOnErrorOfTheStepsThatRunCode(t *testing.T) {
 		text string
 		arm  bool
 	}{
-		"the only step may fail":           {job("      - run: make test\n        continue-on-error: true\n"), false},
-		"every step may fail":              {job("      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b\n        continue-on-error: true\n      - run: make test\n        continue-on-error: true\n"), false},
-		"one step fails visibly":           {job("      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b\n      - run: make test\n        continue-on-error: true\n"), true},
+		"the only step may fail": {job("      - run: make test\n        continue-on-error: true\n"), false},
+		"every step may fail":    {job("      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b\n        continue-on-error: true\n      - run: make test\n        continue-on-error: true\n"), false},
+		"one step fails visibly": {job("      - run: make lint\n      - run: make test\n        continue-on-error: true\n"), true},
+		"only preparation fails visibly": {job("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n" +
+			"      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b\n      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809\n" +
+			"      - uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809\n      - uses: Actions/Upload-Artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9\n" +
+			"      - uses: actions/download-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9\n      - run: make test\n        continue-on-error: true\n"), false},
+		"preparation alone": {job("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n"), false},
+		"an action beyond preparation fails visibly": {job("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n" +
+			"      - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9\n      - run: make test\n        continue-on-error: true\n"), true},
+		"a look-alike of preparation fails visibly": {job("      - uses: someone/actions-checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - run: make test\n        continue-on-error: true\n"), true},
 		"a step false":                     {job("      - run: make test\n        continue-on-error: false\n"), true},
 		"a step from a false matrix key":   {job("      - run: make test\n        continue-on-error: ${{ matrix.flaky }}\n"), true},
 		"a step from an expression":        {job("      - run: make test\n        continue-on-error: ${{ inputs.flaky }}\n"), false},
@@ -404,7 +414,7 @@ func TestArm64RunnerReadsTheContinueOnErrorOfTheStepsThatRunCode(t *testing.T) {
 	}
 	for name, c := range cases {
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
-		expectArm64(t, name, got, c.arm, "job test runs on arm64 but has "+saysContinuing)
+		expectArm64(t, name, got, c.arm, saysHidden)
 	}
 }
 
@@ -454,6 +464,93 @@ func TestArm64RunnerCountsASelfHostedRunnerOnlyByItsArchitectureLabel(t *testing
 		text := pushed("  test:\n    strategy:\n      matrix:\n        arch: [arm64]\n    runs-on: " + c.runsOn + "\n    steps:\n      - run: make test\n")
 		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: text})
 		expectArm64(t, name, got, c.arm, "jobs test")
+	}
+}
+
+// GitHub's own example of include: each include is matched against the original combinations
+// alone, is added to each it changes no original value of (overwriting what an earlier include
+// added), and is a combination of its own when it fits none, even beside one an earlier include
+// made just like it.
+func TestTheMatrixExpandsAsGitHubsDocumentedExample(t *testing.T) {
+	job := `strategy:
+  matrix:
+    fruit: [apple, pear]
+    animal: [cat, dog]
+    include:
+      - color: green
+      - color: pink
+        animal: cat
+      - fruit: apple
+        shape: circle
+      - fruit: banana
+      - fruit: banana
+        animal: cat
+`
+	got, complete, err := firstparty.MatrixCombinations(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"animal=cat,color=pink,fruit=apple,shape=circle",
+		"animal=cat,color=pink,fruit=pear",
+		"animal=cat,fruit=banana",
+		"animal=dog,color=green,fruit=apple,shape=circle",
+		"animal=dog,color=green,fruit=pear",
+		"fruit=banana",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") || !complete {
+		t.Errorf("combinations (complete %v):\n%s\nwant (complete):\n%s", complete, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestTheMatrixExpansionKnowsWhatItCannotRead(t *testing.T) {
+	cases := map[string]struct {
+		matrix   string
+		want     []string
+		complete bool
+	}{
+		"an absent key is absent": {"    os: [ubuntu-24.04]\n    go: ['1']\n    include:\n      - os: ubuntu-24.04-arm\n      - {os: ubuntu-24.04-arm, go: '2'}\n",
+			[]string{"go=1,os=ubuntu-24.04", "go=2,os=ubuntu-24.04-arm", "os=ubuntu-24.04-arm"}, true},
+		"an include compared with an unknown value": {"    os: ${{ fromJSON(inputs.os) }}\n    include:\n      - {os: linux, extra: x}\n",
+			[]string{"extra=x,os=linux", "os=?"}, false},
+		"an unknown include": {"    os: [linux]\n    include: ${{ fromJSON(inputs.include) }}\n",
+			[]string{"os=linux"}, false},
+		"an include item that is an expression": {"    os: [linux]\n    include:\n      - ${{ fromJSON(inputs.one) }}\n",
+			[]string{"os=linux"}, false},
+	}
+	for name, c := range cases {
+		got, complete, err := firstparty.MatrixCombinations("strategy:\n  matrix:\n" + c.matrix)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if strings.Join(got, "\n") != strings.Join(c.want, "\n") || complete != c.complete {
+			t.Errorf("%s: combinations %v (complete %v), want %v (complete %v)", name, got, complete, c.want, c.complete)
+		}
+	}
+}
+
+// Includes that fit no original combination each make their own, so one never overwrites another.
+func TestArm64RunnerKeepsEachStandaloneIncludeAsItsOwnCombination(t *testing.T) {
+	matrix := func(body, runsOn string) string {
+		return pushed("  test:\n    strategy:\n      matrix:\n" + body + "    runs-on: " + runsOn +
+			"\n    continue-on-error: ${{ matrix.experimental }}\n    steps:\n      - run: make test\n")
+	}
+	cases := map[string]struct {
+		text    string
+		arm     bool
+		mention string
+	}{
+		"a plain arm64 include, then an experimental one": {matrix("        os: [ubuntu-24.04]\n        include:\n          - os: ubuntu-24.04-arm\n          - {os: ubuntu-24.04-arm, experimental: true}\n", "${{ matrix.os }}"), true, ""},
+		"an experimental arm64 include, then a plain one": {matrix("        os: [ubuntu-24.04]\n        include:\n          - {os: ubuntu-24.04-arm, experimental: true}\n          - os: ubuntu-24.04-arm\n", "${{ matrix.os }}"), true, ""},
+		"a second include with another runner":            {matrix("        os: [linux]\n        runner: [ubuntu-24.04]\n        include:\n          - {os: other, runner: ubuntu-24.04-arm}\n          - {os: other, runner: ubuntu-24.04}\n", "${{ matrix.runner }}"), true, ""},
+		"an absent experimental key is false":             {matrix("        os: [ubuntu-24.04]\n        go: ['1']\n        include:\n          - os: ubuntu-24.04-arm\n          - {os: ubuntu-24.04-arm, go: '2'}\n", "${{ matrix.os }}"), true, ""},
+		"only an experimental arm64 include":              {matrix("        os: [ubuntu-24.04]\n        include:\n          - {os: ubuntu-24.04-arm, experimental: true}\n", "${{ matrix.os }}"), false, saysHidden},
+		"an unknown include beside amd64":                 {matrix("        os: [ubuntu-24.04]\n        include: ${{ fromJSON(inputs.include) }}\n", "${{ matrix.os }}"), false, "runner of job test could not be read"},
+		"an include item that is an expression":           {matrix("        os: [ubuntu-24.04]\n        include:\n          - ${{ fromJSON(inputs.one) }}\n", "${{ matrix.os }}"), false, "runner of job test could not be read"},
+	}
+	for name, c := range cases {
+		got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: c.text})
+		expectArm64(t, name, got, c.arm, c.mention)
 	}
 }
 

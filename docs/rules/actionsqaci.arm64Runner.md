@@ -23,26 +23,34 @@ A runner is arm64 when one of its labels, compared without regard to case, is:
   `macos-latest-xlarge`): Apple silicon. A `-large` or `-intel` label is Intel.
 
 The matrix is expanded as GitHub expands it, into combinations: every combination of the matrix's
-keys, less each combination an `exclude` entry matches in every key it names; then each `include`
-entry is added to every combination whose original values it leaves as they are (changing a value
-an earlier include added, if it names one), or becomes a combination of its own when it fits none.
-A matrix of `include` entries alone runs each as its own combination. Each combination is judged
-by itself:
+keys, less each combination an `exclude` entry matches in every key it names. Each `include`
+entry is then matched against those original combinations alone: it is added to every one whose
+original values it leaves as they are (overwriting a value an earlier include added, if it names
+one), and becomes a combination of its own when it fits none. A later include is never added to a
+combination an earlier include made, so `{fruit: banana}` and `{fruit: banana, animal: cat}` are
+two combinations. A matrix of `include` entries alone runs each as its own combination. A key a
+combination does not have is absent there, not unknown. Each combination is judged by itself:
 
 - A matrix reference in `runs-on`, in a label of a `runs-on` list, or in the `labels` of a group
   is read in the combination. `matrix.<key>` and `matrix['<key>']` are read, and so is a field of a
   value that is a mapping (`matrix.platform.runner`, `matrix['platform']['runner']`). A value that
   is a list, written where one label goes, stands for its labels.
 - A combination on arm64 counts only when its failure is visible. The job's `continue-on-error`,
-  and on each step that runs code its own `continue-on-error`, may hide it: absent or plainly
-  `false` it does not; `${{ matrix.<key> }}` is read in the combination, and does not when the
-  value there is `false` (or the key is absent from a matrix whose includes are all known); any
-  other value, `true` or an expression, may. A combination counts when the job's does not hide its
-  failure and at least one of its steps that run code does not either.
+  and on each step its own `continue-on-error`, may hide it: absent or plainly `false` it does
+  not; `${{ matrix.<key> }}` is read in the combination, and does not when the value there is
+  `false` (or the key is absent from a matrix whose includes are all known); any other value,
+  `true` or an expression, may. A combination counts when the job's does not hide its failure and
+  at least one step that runs code beyond preparation does not either.
+- A step that only prepares the job is not counted as running code for that: one that uses
+  `actions/checkout`, an `actions/setup-*` action, `actions/cache` (or an action under it, such as
+  `actions/cache/restore`), `actions/upload-artifact` or `actions/download-artifact`. A job of
+  checkout and setup whose test step has `continue-on-error: true` therefore does not count, as
+  its tests may fail unseen.
 
 A runner that cannot be read (an expression on `inputs`, a `fromJSON`, a matrix that is itself an
 expression, a key or field a combination does not have, a value that is neither a label nor a list
-of labels) is not taken to be arm64, and the finding says so.
+of labels, an `include` that is an expression and may add combinations) is not taken to be arm64,
+and the finding says so.
 
 One finding is reported for the workflow, at its `jobs:` key, naming the workflow and its
 step-running jobs.
