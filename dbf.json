@@ -71,6 +71,10 @@
       "description": "actionsqaci.arm64Runner does not read a job's or a step's if:. An arm64 job whose condition is false for every push, pull request and merge group (if: github.event_name == 'workflow_dispatch', say), or whose only visible step that runs code never runs, satisfies the check although no code change ever runs it on arm64. Whether a condition can be true for those events cannot be decided statically in general."
     },
     {
+      "id": "arm64-runner-third-party-preparation-counts-as-code",
+      "description": "actionsqaci.arm64Runner treats only actions/checkout, actions/setup-*, actions/cache and actions/upload-artifact or download-artifact as preparation. Any other action step, such as a third-party toolchain installer (dtolnay/rust-toolchain, say), counts as running code, so an arm64 job whose test step has continue-on-error still satisfies the check when such a step sits beside it, and the hidden arm64 failure is not reported."
+    },
+    {
       "id": "release-sbom-absent",
       "description": "A release publishes the two bundles, checksums.txt and install.sh, but no SBOM: the bundle's contents are named only by the manifest the program embeds and the licences it carries."
     },
