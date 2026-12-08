@@ -25,7 +25,7 @@ on:
 permissions: {}
 jobs:
   scope:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     outputs:
       scope: ${{ steps.gate.outputs.scope }}
     steps:

@@ -22,14 +22,10 @@ const Arm64Runner = finding.ToolPrefix + ".arm64Runner"
 func arm64RunnerRule() registry.Rule {
 	return registry.Rule{
 		ID:      Arm64Runner,
-		Summary: "A workflow that a push, pull request or merge group starts, and that has a job running steps, runs at least one such job on arm64, unless the project record opts out with a reason",
+		Summary: "Every job that runs steps, in every workflow whatever starts it, runs on arm64, unless the project record opts that job out with a reason",
 		Check:   CheckArm64Runner,
 	}
 }
-
-// codeEvents are the triggers that start a workflow for a change to the code: a workflow started
-// by any of them is judged.
-var codeEvents = []string{"push", "pull_request", "pull_request_target", "merge_group"}
 
 // armHostedMacOS are the GitHub-hosted standard macOS labels that run on Apple silicon. A -large
 // or -intel label runs on Intel and is not among them; an -xlarge label is Apple silicon
@@ -119,53 +115,45 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 		return nil, err
 	}
 	on := triggers(top)
-	if !slices.ContainsFunc(codeEvents, func(event string) bool { _, ok := on[event]; return ok }) {
+	// A workflow only another workflow calls takes its runner from the caller's inputs, which this
+	// check does not resolve; the workflow that calls it is judged where it runs its own jobs.
+	if len(on) == 0 {
 		return nil, nil
 	}
-	jobsKey, jobs := entry(top, "jobs")
+	if _, called := on["workflow_call"]; called && len(on) == 1 {
+		return nil, nil
+	}
+	_, jobs := entry(top, "jobs")
 	if jobs == nil || jobs.Kind != yaml.MappingNode {
 		return nil, nil
 	}
 
-	var stepping, unread, continuing []string
+	var found []finding.Finding
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
-		id, body := jobs.Content[i].Value, resolve(jobs.Content[i+1])
+		idKey, id, body := jobs.Content[i], jobs.Content[i].Value, resolve(jobs.Content[i+1])
 		if written(body, "uses") || !runsCode(body) {
 			continue
 		}
-		stepping = append(stepping, id)
 		counted, arm, readable := judgeJob(body)
-		switch {
-		case counted:
-			return nil, nil
-		case arm:
-			continuing = append(continuing, "job "+id+" runs on arm64 but its failure there is hidden: the job has continue-on-error, or no step of it beyond preparation (checkout, setup, cache, artifacts) runs code without continue-on-error")
-		case !readable:
-			unread = append(unread, "job "+id)
+		if counted {
+			continue
 		}
-	}
-	if len(stepping) == 0 {
-		return nil, nil
-	}
-
-	name := file
-	if _, named := entry(top, "name"); named != nil && named.Kind == yaml.ScalarNode && named.Value != "" {
-		name = fmt.Sprintf("%s (%s)", named.Value, file)
-	}
-	message := fmt.Sprintf("workflow %s runs steps in jobs %s and runs none of them on arm64, so what it builds or tests is never tried there. Run one of them on arm64 as well, for example strategy: {matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}} with runs-on: ${{ matrix.runner }}", name, strings.Join(stepping, ", "))
-	if len(continuing) > 0 {
-		message += fmt.Sprintf(". %s, so it does not count", strings.Join(continuing, "; "))
-	}
-	if len(unread) > 0 {
-		message += fmt.Sprintf(". The runner of %s could not be read (an expression this check does not resolve), so it is not taken to be arm64", strings.Join(unread, ", "))
-	}
-	message += fmt.Sprintf(". A workflow that builds and tests nothing, or must not run on arm64, takes an exception for %s in %s with this path and no job or step, stating why, as `actions-qa rule-doc %s` shows", Arm64Runner, record.Path, Arm64Runner)
-	f, err := newFinding(Arm64Runner, file, jobsKey.Line, jobsKey.Column, message)
-	if err != nil {
-		return nil, err
+		message := fmt.Sprintf("job %s runs steps and does not run on arm64, so what it builds or tests is never tried there. Run it on arm64 as well, for example strategy: {matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}} with runs-on: ${{ matrix.runner }}", id)
+		switch {
+		case arm:
+			message += ". It does run on arm64, but its failure there is hidden: the job has continue-on-error, or no step of it beyond preparation (checkout, setup, cache, artifacts) runs code without continue-on-error, so it does not count"
+		case !readable:
+			message += ". Its runner could not be read (an expression this check does not resolve), so it is not taken to be arm64"
+		}
+		message += fmt.Sprintf(". A job that builds and tests nothing, or must not run on arm64, takes an exception for %s in %s with this path and this job, stating why, as `actions-qa rule-doc %s` shows", Arm64Runner, record.Path, Arm64Runner)
+		f, err := newFinding(Arm64Runner, file, idKey.Line, idKey.Column, message)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, f)
 	}
 
-	return []finding.Finding{f}, nil
+	return found, nil
 }
 
 // judgeJob reads a job leg by leg. counted says some leg runs on arm64 and fails visibly; arm says

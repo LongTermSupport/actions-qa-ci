@@ -16,3 +16,55 @@ fullRun:
     - internal/installscript/**
     - internal/release/**
     - licences/**
+
+# Jobs that run no code of this repository on arm64, each with the reason (actionsqaci.arm64Runner).
+# Arm64 is the default; these jobs build and test nothing, or have an arm64 job of their own.
+exceptions:
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/ci.yml
+    job: scope
+    hazard: "The scope job runs actions-qa scope on amd64 only, so that step is never run on arm64"
+    scope: "Only the scope job of ci.yml: it reads the change and builds and tests nothing; the checks and dogfood jobs that read its answer run on both architectures"
+    decision: https://github.com/LongTermSupport/actions-qa-ci/issues/82
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/ci.yml
+    job: CI
+    hazard: "The CI gate job runs a shell script on amd64 only"
+    scope: "Only the CI job of ci.yml: it reads the results of the other jobs, each of which ran on both architectures, and builds and tests nothing"
+    decision: https://github.com/LongTermSupport/actions-qa-ci/issues/82
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/release.yml
+    job: gate
+    hazard: "The release gate runs on amd64 only, so its steps are not run on arm64 in this job"
+    scope: "Only the gate job of release.yml: the job gate-arm64 runs the same gate on arm64, and publish and propose need both"
+    decision: https://github.com/LongTermSupport/actions-qa-ci/issues/82
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/release.yml
+    job: publish
+    hazard: "The publish job runs its steps on amd64 only, never on arm64"
+    scope: "Only the publish job of release.yml: it uploads the bundles that gate built after gate-arm64 passed, and builds and tests nothing"
+    decision: https://github.com/LongTermSupport/actions-qa-ci/issues/82
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/release.yml
+    job: propose
+    hazard: "The propose job runs its steps on amd64 only, never on arm64"
+    scope: "Only the propose job of release.yml: it commits the cut changelog and opens a pull request, and builds and tests nothing"
+    decision: https://github.com/LongTermSupport/actions-qa-ci/issues/82
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/update-tools.yml
+    job: bump
+    hazard: "The bump job vets and tests the proposed tool versions on amd64 only in this job"
+    scope: "Only the bump job of update-tools.yml: the job check-arm64 applies the same proposal and runs the same checks on arm64, and propose needs it"
+    decision: https://github.com/LongTermSupport/actions-qa-ci/issues/82
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/update-tools.yml
+    job: propose
+    hazard: "The propose job runs its steps on amd64 only, never on arm64"
+    scope: "Only the propose job of update-tools.yml: it commits the proposal and opens a pull request, and builds and tests nothing"
+    decision: https://github.com/LongTermSupport/actions-qa-ci/issues/82
+  - id: actionsqaci.arm64Runner
+    path: .github/workflows/update-tools.yml
+    job: report-failure
+    hazard: "The report-failure job runs its steps on amd64 only, never on arm64"
+    scope: "Only the report-failure job of update-tools.yml: it opens or comments on an issue and builds and tests nothing"
+    decision: https://github.com/LongTermSupport/actions-qa-ci/issues/82

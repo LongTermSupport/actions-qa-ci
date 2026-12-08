@@ -2,13 +2,15 @@
 
 ## What it forbids or requires
 
-A workflow that a push, a pull request or a merge group starts (one triggered by `push`,
-`pull_request`, `pull_request_target` or `merge_group`), and that has a job running steps, runs at
-least one such job on an arm64 runner. A job runs steps when it has a step with `run:` or `uses:`.
-The check does not try to tell whether those steps build or test anything: building and testing
-is why the rule exists, not what it reads. A workflow started only by `workflow_call`, `schedule`,
-`workflow_dispatch`, `release` or another event is not judged, nor is one whose jobs run no step.
-A push filtered to tags is still a push, and is judged.
+Every job that runs steps runs on an arm64 runner, in every workflow, whatever starts it: a push
+or a pull request, and equally a schedule, a manual run, a release or `workflow_run`. A job runs
+steps when it has a step with `run:` or `uses:`. The check does not try to tell whether those steps
+build or test anything: building and testing is why the rule exists, not what it reads. Arm64 is
+the default and leaving it out is an explicit decision: a job that must not run there takes an
+exception with its reason (see Exceptions). A workflow that only another workflow calls
+(`workflow_call` alone) is not judged, its runner coming from the caller's inputs; a workflow with
+a `workflow_call` and another trigger is. A job that calls a reusable workflow is not judged, nor
+is one with no step.
 
 A runner is arm64 when one of its labels, compared without regard to case, is:
 
@@ -52,8 +54,8 @@ expression, a key or field a combination does not have, a value that is neither 
 of labels, an `include` that is an expression and may add combinations) is not taken to be arm64,
 and the finding says so.
 
-One finding is reported for the workflow, at its `jobs:` key, naming the workflow and its
-step-running jobs.
+One finding is reported for each job that does not run on arm64, at the job's own key, naming
+the job.
 
 ## Hazard
 
@@ -83,31 +85,30 @@ jobs:
 
 A self-hosted runner names its architecture: `runs-on: [self-hosted, linux, arm64]`.
 
-A workflow that builds and tests nothing (a labeler, a Pages deploy, a tag-only release that only
-uploads what another workflow built) is judged all the same, because the check cannot tell what
-its steps do. It takes an exception whose reason says so. So does a workflow that must not run on
-arm64. Either opts out in the project record, as an exception for this identifier and the
-workflow's path:
+A job that builds and tests nothing (a scope gate, a labeler, a Pages deploy, a gate that only
+reads other jobs' results) is judged all the same, because the check cannot tell what its steps do.
+It takes an exception whose reason says so, and so does a job that must not run on arm64. Either
+opts out in the project record, as an exception for this identifier, the workflow's path and the
+job:
 
 ```yaml
 version: 1
 exceptions:
   - id: actionsqaci.arm64Runner
-    path: .github/workflows/labeler.yml
-    hazard: "The labeler runs actions/labeler on amd64 only and nothing on arm64"
-    scope: "Only labeler.yml, which labels pull requests and builds and tests nothing"
+    path: .github/workflows/ci.yml
+    job: scope
+    hazard: "The scope job reads the change and runs on amd64 only; it builds and tests nothing"
+    scope: "Only the scope job of ci.yml"
     decision: https://github.com/OWNER/REPO/issues/1
 ```
 
 ## Exceptions
 
-An exception with a `path` excuses that workflow; one with no `path` excuses every workflow of
-the repository, for a project that has no arm64 runner to use. Either states the hazard, the scope
-and the decision, as `actionsqaci.unjustifiedException` requires.
-
-An exception for this rule names no `job` or `step`. The finding is at the workflow's `jobs:` key,
-which is inside no job, so an exception that names a job or a step matches nothing: the finding
-stays, and `actionsqaci.staleException` reports the exception.
+An exception with a `path` and a `job` excuses that job; with a `path` alone it excuses every job
+of that workflow; with neither it excuses every job of the repository, for a project that has no
+arm64 runner to use. Each states the hazard, the scope and the decision, as
+`actionsqaci.unjustifiedException` requires. An exception that excuses nothing is reported by
+`actionsqaci.staleException`.
 
 ## Upstream
 

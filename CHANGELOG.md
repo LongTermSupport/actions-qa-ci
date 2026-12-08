@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Changed
+
+- **`actionsqaci.arm64Runner` asks every job to run on arm64, not one job per workflow**
+  ([issue 82](https://github.com/LongTermSupport/actions-qa-ci/issues/82)). Arm64 is the default and
+  leaving it out is a decision: a job that runs steps and does not run on arm64 is a finding at the
+  job's own key, in every workflow whatever starts it (a schedule, a manual run, a release,
+  `workflow_run` as well as a push or pull request). A job that must not run on arm64, or builds and
+  tests nothing, takes an exception in `.github/actions-qa-ci.yml` that names the workflow's `path`
+  and the `job`, with its reason. A workflow only another workflow calls (`workflow_call` alone) is
+  still not judged, and the gap is declared in `dbf.json`. A project that adopts this release adds
+  an exception for each job it keeps off arm64, or moves the job to a matrix.
+
+### Fixed
+
+- **`update-tools.yml` and `release.yml` start CI on the branch they open**
+  ([issue 81](https://github.com/LongTermSupport/actions-qa-ci/issues/81)): a pull request opened
+  with the workflow token starts no run, so the required checks never reported on it. Each now
+  dispatches `ci.yml` on its branch.
+
 ## 0.5.0 — 2026-12-08
 
 ### Added
