@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.1 — 2026-12-08
+
 ### Fixed
 
 - **The release and update-tools pull requests say how to start their checks**
