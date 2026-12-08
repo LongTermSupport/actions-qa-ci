@@ -167,7 +167,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -222,7 +221,8 @@ jobs:
             echo
             echo "The change was checked with formatting, vet, the tests and this repository's own"
             echo "check before it was proposed ($RUN_URL). A pull request opened with the workflow"
-            echo "token starts no CI, so this workflow dispatches CI on the branch. It does not merge it."
+            echo "token starts no CI: close and reopen it to start the required checks. This workflow"
+            echo "does not merge it."
           } > "$RUNNER_TEMP/body.md"
           number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head chore/update-tools --state open --json number --jq '.[0].number')"
           if [ -n "$number" ]; then
@@ -230,14 +230,6 @@ jobs:
           else
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head chore/update-tools --title "Move the pinned tools to their latest releases" --body-file "$RUNNER_TEMP/body.md"
           fi
-
-      # A branch pushed and a pull request opened with the workflow token start no run, so the
-      # required checks would never report on this head. A workflow_dispatch started with the same
-      # token does start one, and its checks attach to the branch head.
-      - name: Start CI on the proposal branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref chore/update-tools
 
   report-failure:
     name: Report a failed update

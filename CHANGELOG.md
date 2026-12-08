@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed
+
+- **The release and update-tools pull requests say how to start their checks**
+  ([issue 81](https://github.com/LongTermSupport/actions-qa-ci/issues/81), still open): the dispatch of
+  `ci.yml` that 0.6.0 added did not unblock a pull request (its check runs sit on the head, but the pull
+  request stays blocked until a `pull_request` run exists), so it is removed. A pull request opened with
+  the workflow token starts no CI; close and reopen it to start the required checks. Starting them
+  automatically needs a token that starts workflows (a GitHub App token or fine-grained PAT as a
+  secret), which is the owner's decision.
+
 ## 0.6.0 — 2026-12-08
 
 ### Changed
