@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-08
+
 ### Added
 
 - **`actionsqaci.arm64Runner`**, on by default: upgrading may turn a green run red. A workflow
