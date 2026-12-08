@@ -22,6 +22,7 @@ Generated from the registry; do not edit. Regenerate it with
 | `actionsqaci.actionlint.syntax-check` | A workflow file is valid GitHub Actions workflow syntax | [page](actionsqaci.actionlint.syntax-check.md) |
 | `actionsqaci.actionlint.workflow-call` | A reusable-workflow call passes the inputs and secrets the callee declares | [page](actionsqaci.actionlint.workflow-call.md) |
 | `actionsqaci.agentSummaryCurrent` | The generated region of CLAUDE.md or AGENTS.md lists the defences this build has and what the project record narrows | [page](actionsqaci.agentSummaryCurrent.md) |
+| `actionsqaci.arm64Runner` | A workflow that a push, pull request or merge group starts, and that has a job running steps, runs at least one such job on arm64, unless the project record opts out with a reason | [page](actionsqaci.arm64Runner.md) |
 | `actionsqaci.docsOnlyPush` | A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa scope that every other job skips on | [page](actionsqaci.docsOnlyPush.md) |
 | `actionsqaci.inlineSuppression` | No comment tells zizmor, ratchet or ShellCheck to leave a finding out | [page](actionsqaci.inlineSuppression.md) |
 | `actionsqaci.lintCoverage` | Every git-tracked file that is workflow-shaped or action-shaped is analysed, or declared unanalysed with a justification | [page](actionsqaci.lintCoverage.md) |

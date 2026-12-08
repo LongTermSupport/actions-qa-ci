@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Added
+
+- **`actionsqaci.arm64Runner`**, on by default: upgrading may turn a green run red. A workflow
+  that a push, a pull request or a merge group starts (`push`, tag pushes included,
+  `pull_request`, `pull_request_target`, `merge_group`), and that has a job running steps (a
+  `run:` or `uses:` step), must run at least one such job on an arm64 runner. The check does not
+  tell whether the steps build or test anything, so a labeler, a Pages deploy or an upload-only
+  release is judged too.
+  - arm64 runners: a label `arm64` or `aarch64`, the only way a `self-hosted` runner counts; and,
+    for a runner without `self-hosted`, a GitHub-hosted label ending in `-arm`, or `macos-14`,
+    `macos-15`, `macos-26`, `macos-latest` or a `macos-*-xlarge` label (`-large` and `-intel` are
+    Intel).
+  - The matrix is expanded into its combinations as GitHub documents it: the product less its
+    `exclude` entries, each `include` added to every original combination it changes no original
+    value of, or kept as a combination of its own. Each combination is judged by itself. A matrix reference in `runs-on`, a `runs-on`
+    list or a group's `labels` (`matrix.<key>`, `matrix['<key>']`, or a field such as
+    `matrix.platform.runner`) is read in the combination; a list value written as one label stands
+    for its labels. A runner that cannot be read is not arm64, and the finding says so.
+  - An arm64 combination counts only when its failure is visible: the job's `continue-on-error`
+    is not true in it, and some step that runs code beyond preparation (`actions/checkout`,
+    `actions/setup-*`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`)
+    has none either.
+    `${{ matrix.<key> }}` is read in the combination, so an amd64-only experimental leg does not
+    stop the arm64 legs counting.
+  - A workflow that builds and tests nothing, or must not run on arm64, takes an exception for the
+    identifier in `.github/actions-qa-ci.yml` stating why, by `path` or for the whole repository.
+    The exception names no `job` or `step`: one that does matches nothing and is reported stale.
+  - A job that calls a reusable workflow is not judged, and a job's `if:` is not read (both
+    declared in `dbf.json`).
+
 ## 0.3.0 — 2026-12-05
 
 ### Added
