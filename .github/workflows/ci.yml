@@ -88,13 +88,14 @@ jobs:
 
   # Every check job runs on amd64 and arm64: a release ships both bundles, and the gate proves
   # each on its own architecture (arm64_test.go fails a pull_request job that drops one). A
-  # skipped matrix job reports no check per entry, so the check a merge waits on is the CI job
-  # below, which always runs and judges these.
+  # skipped matrix job reports no check per entry, so the job always runs and each step skips on
+  # a documentation-only change (actionsqaci.docsOnlyPush); the check a merge waits on is the CI
+  # job below, which always runs and judges these.
   checks:
     name: Checks (${{ matrix.runner }})
     needs: scope
-    # A failed gate leaves the scope empty, which is not docs, so the job runs in full.
-    if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
+    # A failed gate leaves the scope empty, which is not docs, so every step runs in full.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -107,29 +108,36 @@ jobs:
       contents: read
     steps:
       - name: Check out the repository
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Formatting
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         run: test -z "$(gofmt -l .)"
 
       - name: Vet
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         run: go vet ./...
 
       - name: Fetch the pinned third-party binaries
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         run: go run ./cmd/actions-qa-dev fetch bin
 
       - name: Test
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         run: go test ./...
 
       - name: Check this repository with its own program
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         env:
           ACTIONS_QA_CI_TOOLS_DIR: ${{ github.workspace }}/bin
         run: go run ./cmd/actions-qa check --format agent
@@ -141,11 +149,11 @@ jobs:
       # fails. A change to the release path is judge-change (.github/actions-qa-ci.yml), so it
       # runs here.
       - name: Build the release assets for a trial version
-        if: needs.scope.outputs.scope != 'changed'
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' && needs.scope.outputs.scope != 'changed' }}
         run: sh scripts/build-release.sh 0.0.0 "$RUNNER_TEMP/trial-release"
 
       - name: Run the action from this commit against the trial release
-        if: needs.scope.outputs.scope != 'changed'
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' && needs.scope.outputs.scope != 'changed' }}
         uses: ./
         env:
           ACTIONS_QA_CI_BUNDLE: ${{ runner.temp }}/trial-release/actions-qa-ci_0.0.0_linux_${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
@@ -160,7 +168,10 @@ jobs:
   php-qa-ci:
     name: Dogfood php-qa-ci (${{ matrix.runner }})
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
+    # Always runs, each step skipping on a documentation-only change, so a matrix leg reports a
+    # check of its own (actionsqaci.docsOnlyPush); a failed gate leaves the scope empty, so every
+    # step runs.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -173,11 +184,13 @@ jobs:
       contents: read
     steps:
       - name: Check out this repository
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Check out php-qa-ci at a pinned commit
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: LongTermSupport/php-qa-ci
@@ -186,17 +199,20 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Build the program and fetch the pinned third-party binaries
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         run: |
           go build -o bin/actions-qa ./cmd/actions-qa
           go run ./cmd/actions-qa-dev fetch bin
 
       - name: Check php-qa-ci with the built program
+        if: ${{ success() && needs.scope.outputs.scope != 'docs' }}
         working-directory: corpus/php-qa-ci
         env:
           ACTIONS_QA_CI_TOOLS_DIR: ${{ github.workspace }}/bin
