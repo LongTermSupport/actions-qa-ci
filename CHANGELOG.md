@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.2 — 2026-12-11
+
 ### Fixed
 
 - **`actionsqaci.docsOnlyPush` judges the scope gate on `pull_request` too**
