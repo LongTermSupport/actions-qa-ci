@@ -49,7 +49,7 @@ A workflow with a scope gate is judged on `pull_request` whatever `docsOnly.even
 that is the event branch protection measures its required checks on: a job that skips on the gate
 and is a matrix job, a caller of a reusable workflow, or one that needs a skipped job reports no
 check of its own for a docs-only pull request. The pull request adds no "runs in full" finding to
-a workflow without a gate.
+a workflow without a gate, and `pull_request_target` is not judged.
 
 ## Hazard
 

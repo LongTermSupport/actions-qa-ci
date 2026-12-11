@@ -279,6 +279,23 @@ func TestAFilteredPushWithNoGateIsNotJudgedForItsPullRequest(t *testing.T) {
 	}
 }
 
+func TestAPullRequestFilterThatLeavesDocsOutIsNotJudgedForItsGate(t *testing.T) {
+	const matrixJob = "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: \"true\"\n"
+	text := strings.Replace(filteredPushGateHead, "  pull_request:\n", "  pull_request:\n    paths: ['**', '!**.md', '!docs/**', '**/CLAUDE.md', '**/AGENTS.md']\n", 1) + matrixJob
+	if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text}); len(got) != 0 {
+		t.Errorf("a pull_request that docs do not start: findings %v, want none (the workflow does not run for a docs-only change)", got)
+	}
+}
+
+func TestATagsOnlyPushWithAGatedMatrixJobOnPullRequestIsAFinding(t *testing.T) {
+	const matrixJob = "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: \"true\"\n"
+	text := strings.Replace(filteredPushGateHead, "    branches: [main]\n    paths: ['**', '!**.md', '!docs/**', '**/CLAUDE.md', '**/AGENTS.md']\n", "    tags: ['v*']\n", 1) + matrixJob
+	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "reports no check of its own") {
+		t.Errorf("tags-only push, gated matrix job on pull_request: findings %v, want one saying a skipped job reports no check of its own", got)
+	}
+}
+
 func TestACallerThatDoesNotPassTheAnswerIsAFindingAndAFixedNameMatrixIsNot(t *testing.T) {
 	const call = "    uses: example/repo/.github/workflows/reusable.yml@0123456789abcdef0123456789abcdef01234567\n"
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: gateHead + "  test:\n    needs: changes\n" + call})
