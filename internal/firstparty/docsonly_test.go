@@ -233,6 +233,52 @@ func TestASkippedReusableCallerOrMatrixJobIsAFinding(t *testing.T) {
 	}
 }
 
+// Issue 71: branch protection measures the pull_request event, so a gate judged only on a
+// push that the filter already keeps docs off would leave a skipped matrix check unjudged.
+const filteredPushGateHead = `on:
+  push:
+    branches: [main]
+    paths: ['**', '!**.md', '!docs/**', '**/CLAUDE.md', '**/AGENTS.md']
+  pull_request:
+` + `concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.gate.outputs.scope }}
+    steps:
+      - id: gate
+        run: git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | actions-qa scope --event "$EVENT" >> "$GITHUB_OUTPUT"
+`
+
+func TestAPullRequestGateIsJudgedWhenOnlyThePushIsFiltered(t *testing.T) {
+	const matrixJob = "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: \"true\"\n"
+	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: filteredPushGateHead + matrixJob})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "reports no check of its own") {
+		t.Errorf("a gated matrix job under a filtered push: findings %v, want one saying a skipped job reports no check of its own", got)
+	}
+
+	const named = "  test:\n    needs: changes\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n    name: test (${{ matrix.os }})\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: \"true\"\n"
+	got = runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: filteredPushGateHead + named})
+	if len(got) != 1 {
+		t.Errorf("a named matrix job under a filtered push: findings %v, want the one the push-triggered gate gives", got)
+	}
+
+	got = runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: filteredPushGateHead + gatedTest + gatedRelease})
+	if len(got) != 0 {
+		t.Errorf("a gated plain job under a filtered push: findings %v, want none", got)
+	}
+}
+
+func TestAFilteredPushWithNoGateIsNotJudgedForItsPullRequest(t *testing.T) {
+	text := "on:\n  push:\n    paths: ['**', '!**.md', '!docs/**', '**/CLAUDE.md', '**/AGENTS.md']\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	if got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: text}); len(got) != 0 {
+		t.Errorf("no gate, filtered push, unfiltered pull_request: findings %v, want none (the default events stay push)", got)
+	}
+}
+
 func TestACallerThatDoesNotPassTheAnswerIsAFindingAndAFixedNameMatrixIsNot(t *testing.T) {
 	const call = "    uses: example/repo/.github/workflows/reusable.yml@0123456789abcdef0123456789abcdef01234567\n"
 	got := runRule(t, firstparty.CheckDocsOnlyPush(everything), map[string]string{workflow: gateHead + "  test:\n    needs: changes\n" + call})

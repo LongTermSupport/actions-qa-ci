@@ -45,6 +45,12 @@ Only `push` is checked unless the record's `docsOnly.events` adds `pull_request`
 a `pull_request` workflow whose job is a required status check leaves a docs-only pull request
 waiting for a check that never reports, so filtering pull requests is the project's decision.
 
+A workflow with a scope gate is judged on `pull_request` whatever `docsOnly.events` says, because
+that is the event branch protection measures its required checks on: a job that skips on the gate
+and is a matrix job, a caller of a reusable workflow, or one that needs a skipped job reports no
+check of its own for a docs-only pull request. The pull request adds no "runs in full" finding to
+a workflow without a gate.
+
 ## Hazard
 
 Every push of a README fix, a design note or a plan document runs the whole pipeline: runner

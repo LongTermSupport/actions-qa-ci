@@ -218,7 +218,16 @@ func docsOnlyFindings(rec *record.Record, file string) ([]finding.Finding, error
 
 	on := triggers(top)
 	var found []finding.Finding
-	for _, event := range rec.DocsOnly.EffectiveEvents() {
+	events := rec.DocsOnly.EffectiveEvents()
+	// pull_request is the event branch protection measures required checks on, so a scope gate
+	// is judged on it whatever docsOnly.events says; that event adds no "runs in full" finding
+	// of its own unless the record asks for it (issue 71).
+	judgedForGate := !slices.Contains(events, "pull_request")
+	if judgedForGate {
+		events = append(slices.Clone(events), "pull_request")
+	}
+	gateOnly := false
+	for _, event := range events {
 		t, ok := on[event]
 		if !ok || (event == "push" && tagsOnly(t.config)) {
 			continue
@@ -238,6 +247,11 @@ func docsOnlyFindings(rec *record.Record, file string) ([]finding.Finding, error
 		if len(runs) == 0 {
 			continue
 		}
+		if judgedForGate && event == "pull_request" {
+			gateOnly = true
+
+			continue
+		}
 
 		why := "its " + event + " trigger has no paths or paths-ignore filter. Add one that leaves documentation out and keeps instruction Markdown in"
 		if filtered || ignoring {
@@ -251,11 +265,14 @@ func docsOnlyFindings(rec *record.Record, file string) ([]finding.Finding, error
 		}
 		found = append(found, f)
 	}
-	if len(found) == 0 {
+	if len(found) == 0 && !gateOnly {
 		return nil, nil
 	}
 	if gated, faults, err := docsGateFindings(top, file); gated || err != nil {
 		return faults, err
+	}
+	if len(found) == 0 {
+		return nil, nil
 	}
 	finding.Sort(found)
 

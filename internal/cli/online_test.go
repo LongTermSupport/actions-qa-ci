@@ -34,7 +34,7 @@ jobs:
   build:
     name: CI
     needs: scope
-    if: needs.scope.outputs.scope != 'docs'
+    if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
     runs-on: ubuntu-24.04-arm
     steps:
       - env:
