@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`actionsqaci.docsOnlyPush` judges the scope gate on `pull_request` too**
+  ([issue 71](https://github.com/LongTermSupport/actions-qa-ci/issues/71)): a workflow with a scope
+  gate and a `pull_request` trigger that documentation starts was not judged at all unless its `push`
+  trigger did (a filter that leaves documentation out, or tags only) or the record's `docsOnly.events`
+  named `pull_request`, so a skipped matrix job (one that reports no check of its own) went
+  unreported and a documentation-only pull request could not merge once that check was required.
+  The gate is now judged on `pull_request` by default; a workflow without a gate, and one whose
+  `pull_request` filter leaves documentation out, gets no new finding. Expect new findings in a
+  gated workflow whose jobs skip on the gate without `!cancelled()`, or that do not skip on it at
+  all, or that skip a matrix job. `pull_request_target` is not judged.
+
 ## 0.6.1 — 2026-12-08
 
 ### Fixed
