@@ -1,36 +1,36 @@
 {
   "tools": {
     "shellcheck": {
-      "version": "v0.11.0",
+      "version": "v0.12.0",
       "assets": {
         "linux_amd64": {
-          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz",
-          "archiveSha256": "b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6",
-          "member": "shellcheck-v0.11.0/shellcheck",
-          "binarySha256": "4da528ddb3a4d1b7b24a59d4e16eb2f5fd960f4bd9a3708a15baddbdf1d5a55b"
+          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz",
+          "archiveSha256": "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e",
+          "member": "shellcheck-v0.12.0/shellcheck",
+          "binarySha256": "2e1c33d3178d2638978618a20bdb9d0dc099899d2570d91a6f5cc37224aece46"
         },
         "linux_arm64": {
-          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.aarch64.tar.gz",
-          "archiveSha256": "68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc",
-          "member": "shellcheck-v0.11.0/shellcheck",
-          "binarySha256": "127f13925eadd52c341bca0ebaf9ab0dbd78c6468f30a8f262a528bf8de47546"
+          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz",
+          "archiveSha256": "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed",
+          "member": "shellcheck-v0.12.0/shellcheck",
+          "binarySha256": "f918f8d475b2442ad93bf4f61c57fd31d115996321ec723cb8c2264a4e3c1327"
         }
       }
     },
     "zizmor": {
-      "version": "1.32.0",
+      "version": "1.33.1",
       "assets": {
         "linux_amd64": {
-          "url": "https://files.pythonhosted.org/packages/00/ec/aafd81a32c317509de5a3482c3d8c3c165b4c073d0fdf1e0a54671e1ad63/zizmor-1.32.0-py3-none-musllinux_1_2_x86_64.whl",
-          "archiveSha256": "dd818f99d833b86cd432d5412d620d936b5df074b33404fff8b67acff55d3259",
-          "member": "zizmor-1.32.0.data/scripts/zizmor",
-          "binarySha256": "bee960f7847cfb14a8c184b30efc678cb966b12134b7645c1ce208755d812ae3"
+          "url": "https://files.pythonhosted.org/packages/da/a7/de6527426732bf3bb701fdbddb31e124dec00b861b98a9f5d39d0c735c9a/zizmor-1.33.1-py3-none-musllinux_1_2_x86_64.whl",
+          "archiveSha256": "05d49c0ba1ba20531b1abe24d839dac3a6d5600d81944547015195d7cfccf336",
+          "member": "zizmor-1.33.1.data/scripts/zizmor",
+          "binarySha256": "61483cd7a4dd044fcc1adc3809053079a7fe211db618b3371444ef5f38b3a3ef"
         },
         "linux_arm64": {
-          "url": "https://files.pythonhosted.org/packages/ac/86/50f103c3a9f705297807c5dced4554b9fd675837f600eaa9582a97988e52/zizmor-1.32.0-py3-none-musllinux_1_2_aarch64.whl",
-          "archiveSha256": "d34dcfa702875202b4163d90ebb9cc5222f3d1a7d4b72bf796d87b5a15b24194",
-          "member": "zizmor-1.32.0.data/scripts/zizmor",
-          "binarySha256": "0b18065c6aa41e91796c3bd8af728fc7805f5842f6a64528a3409fd8524f605a"
+          "url": "https://files.pythonhosted.org/packages/d6/20/2f658100b457113e61851df63f736531e62a2803cb7a1bb271a1239e6430/zizmor-1.33.1-py3-none-musllinux_1_2_aarch64.whl",
+          "archiveSha256": "3ed1dba4e9bbe590515a35359abbbe926c9cbd5f5fe52eb2f7e791250bdc536f",
+          "member": "zizmor-1.33.1.data/scripts/zizmor",
+          "binarySha256": "6d9d489190a0148fe245987f75f2c254c5d16e5daa4f63c269df2f4f1fe7b1b4"
         }
       }
     }
