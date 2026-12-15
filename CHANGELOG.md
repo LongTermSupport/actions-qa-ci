@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- `shellcheck` moves from v0.11.0 to v0.12.0.
+- `zizmor` moves from 1.32.0 to 1.33.1.
+
 ### Fixed
 
 - **`actionsqaci.docsOnlyPush` judges the scope gate on `pull_request` too**
