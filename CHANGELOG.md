@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.2 — 2026-12-15
+
 ### Changed
 
 - `shellcheck` moves from v0.11.0 to v0.12.0.
