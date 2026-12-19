@@ -62,8 +62,7 @@ branch named `feature/…`, `bugfix/…` or `chore/…`; the default branch is `
 - Layout: `cmd/actions-qa` is the entry point and holds no logic; `internal/cli` is the command
   line; the root package holds what the module declares about itself.
 - Pinned third-party binaries: `internal/toolchain/manifest.json` pins each release by archive and
-  binary sha256, the runtime refuses a binary that differs, and `go run ./cmd/actions-qa-dev
-  fetch bin` downloads the pinned ones for development. An archive is a gzipped tar or a zip (a
+  binary sha256, the runtime refuses a binary that differs, and `go run ./cmd/actions-qa-dev fetch bin` downloads the pinned ones for development. An archive is a gzipped tar or a zip (a
   Python wheel); `internal/toolchain` tells them apart by their first bytes.
 - The `check` run: `internal/check` discovers the default file set and runs the lanes, which
   `internal/catalogue` lists; `internal/cli/check.go` is the command. A lane marked `Isolated`
@@ -94,8 +93,7 @@ branch named `feature/…`, `bugfix/…` or `chore/…`; the default branch is `
   zizmor, a PyPI wheel whose download must match the sha256 PyPI publishes for it, taken from
   PyPI's JSON in `internal/bump/pypi.go`) is bumped; any other is refused by name.
 - The installer: `internal/installscript/install.sh` is the POSIX sh template of a release's
-  `install.sh`, tested by running it with `sh` against real bundles; `actions-qa-dev
-  install-script` fills the version and the checksums from `checksums.txt` into it and refuses
+  `install.sh`, tested by running it with `sh` against real bundles; `actions-qa-dev install-script` fills the version and the checksums from `checksums.txt` into it and refuses
   a set of checksums that could not verify both platforms.
 - Releasing: `internal/release` decides the version from `CHANGELOG.md` (its package comment is
   the policy) and `actions-qa-dev release` exposes it; `scripts/build-release.sh` builds every
@@ -103,8 +101,7 @@ branch named `feature/…`, `bugfix/…` or `chore/…`; the default branch is `
   release and runs the root `action.yml` against it on every full run, which a change to the
   release path is (`.github/actions-qa-ci.yml`, `fullRun.judgePaths`). `licences/` holds each
   pinned tool's licence at its pinned tag; the program's is `LICENSE`.
-- The only code that reaches the network is `internal/branchprotection`, and only under `check
-  --online`: it reads the required status checks of a branch from the GitHub API, sends the token
+- The only code that reaches the network is `internal/branchprotection`, and only under `check --online`: it reads the required status checks of a branch from the GitHub API, sends the token
   nowhere but the given https address, follows no redirect and never prints the token.
 - The active defences as an agent reads them: `internal/listing` lists them (what `rules` prints)
   and `internal/agentsummary` renders and splices the generated region of `CLAUDE.md` or
