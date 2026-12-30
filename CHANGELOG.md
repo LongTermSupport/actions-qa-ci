@@ -23,6 +23,10 @@
 
 ### Fixed
 
+- ShellCheck no longer judges a PowerShell script as bash where the job's runner is a matrix value
+  that is Windows in every combination and no shell is named
+  ([issue 111](https://github.com/LongTermSupport/actions-qa-ci/issues/111)). An exception recorded
+  for such a finding is now stale: remove it.
 - `actionsqaci.actionlint.expression` no longer reports `job.workflow_ref`, `job.workflow_sha`,
   `job.workflow_repository` or `job.workflow_file_path`, which GitHub documents
   ([issue 45](https://github.com/LongTermSupport/actions-qa-ci/issues/45)). An exception recorded

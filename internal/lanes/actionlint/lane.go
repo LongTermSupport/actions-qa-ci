@@ -11,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	upstream "github.com/rhysd/actionlint"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
 	"github.com/LongTermSupport/actions-qa-ci/internal/registry"
 	"github.com/LongTermSupport/actions-qa-ci/internal/toolchain"
 )
@@ -115,7 +117,27 @@ func Lint(path string) ([]finding.Finding, error) {
 		return nil, fmt.Errorf("actionlint did not enable its ShellCheck rule although %s was verified; no shell would have been checked", shellcheck)
 	}
 
-	return Convert(path, errs)
+	found, err := Convert(path, errs)
+	if err != nil {
+		return nil, err
+	}
+
+	return withoutPowerShell(path, found)
+}
+
+// withoutPowerShell drops the ShellCheck findings on scripts PowerShell runs. actionlint sees a
+// Windows runner only where its label is written in runs-on, so a matrix that is Windows on every
+// leg is checked as bash.
+func withoutPowerShell(path string, found []finding.Finding) ([]finding.Finding, error) {
+	data, err := os.ReadFile(filepath.FromSlash(path))
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	powershell := firstparty.PowerShellRunLines(data)
+
+	return slices.DeleteFunc(found, func(f finding.Finding) bool {
+		return strings.HasPrefix(f.ID, finding.ToolPrefix+".shellcheck.") && powershell[f.Line]
+	}), nil
 }
 
 // hasShellcheckRule says whether actionlint created its ShellCheck rule among these.
