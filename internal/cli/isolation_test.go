@@ -30,11 +30,15 @@ func TestMain(m *testing.M) {
 }
 
 const cleanWorkflow = `name: ci
-on: push
+on:
+  push:
+    paths: ['**.go']
 permissions: {}
+concurrency:
+  group: ci-${{ github.ref }}
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - run: echo hello
 `
@@ -158,11 +162,11 @@ func TestOnlyTheLaneThatRunsAThirdPartyBackendIsIsolated(t *testing.T) {
 		isolated[lane.Name] = lane.Isolated
 	}
 
-	if len(isolated) != 9 || !isolated["actionlint"] {
+	if len(isolated) != 17 || !isolated["actionlint"] {
 		t.Errorf("isolated lanes = %v; actionlint runs a third-party parser and is isolated", isolated)
 	}
 	// zizmor is a process of its own that its lane watches, so it is not run in a second one.
-	for _, name := range []string{"zizmor", "firstParty", "templateDrift", "requiredChecks", "lintCoverage", "agentSummaryCurrent", "inlineSuppression", "nativeSuppressionConfig"} {
+	for _, name := range []string{"zizmor", "firstParty", "templateDrift", "requiredChecks", "lintCoverage", "agentSummaryCurrent", "inlineSuppression", "nativeSuppressionConfig", "docsOnlyRecord", "scopedRun", "scopedRunRecord"} {
 		if isolated[name] {
 			t.Errorf("lane %s is this program's own code and is not isolated", name)
 		}

@@ -188,6 +188,26 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 		{"inlineSuppression", ".github/dependabot.yml", false},
 		{"inlineSuppression", ".github/actions-qa-ci.yml", false},
 		{"inlineSuppression", "zizmor.yml", false},
+		{"docsOnlyPush", ".github/workflows/ci.yml", true},
+		{"docsOnlyPush", ".github/actions-qa-ci.yml", false},
+		{"docsOnlyPush", "action.yml", false},
+		{"docsOnlyRecord", ".github/actions-qa-ci.yml", true},
+		{"docsOnlyRecord", ".github/workflows/ci.yml", false},
+		{"docsOnlyRecord", "sub/.github/actions-qa-ci.yml", false},
+		{"scopedRun", ".github/workflows/ci.yml", true},
+		{"scopedRun", ".github/actions-qa-ci.yml", false},
+		{"scopedRunRecord", ".github/actions-qa-ci.yml", true},
+		{"scopedRunRecord", ".github/workflows/ci.yml", false},
+		{"scopedRunRecord", "sub/.github/actions-qa-ci.yml", false},
+		{"pushConcurrency", ".github/workflows/ci.yaml", true},
+		{"pushConcurrency", ".github/workflows/sub/ci.yml", false},
+		{"workflowRunFanout", ".github/workflows/watch.yml", true},
+		{"workflowRunFanout", "other/.github/workflows/ci.yml", false},
+		{"scheduleBudget", ".github/workflows/nightly.yml", true},
+		{"scheduleBudget", ".github/dependabot.yml", false},
+		{"arm64Runner", ".github/workflows/ci.yml", true},
+		{"arm64Runner", ".github/actions-qa-ci.yml", false},
+		{"arm64Runner", "action.yml", false},
 		{"nativeSuppressionConfig", "zizmor.yml", true},
 		{"nativeSuppressionConfig", ".github/actionlint.yaml", true},
 		{"nativeSuppressionConfig", ".pinact.yaml", true},
@@ -212,7 +232,7 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 			t.Errorf("lane %s selects %s = %v, want %v", c.lane, c.path, got, c.want)
 		}
 	}
-	if len(lanes) != 9 {
+	if len(lanes) != 17 {
 		t.Errorf("lanes = %d; a lane added here needs cases above", len(lanes))
 	}
 }

@@ -4,6 +4,296 @@
 
 ### Added
 
+- The zizmor backend: a `zizmor` lane that audits workflows, composite actions and the
+  Dependabot file, including files the record's `analyse.include` names, reporting each finding as
+  `actionsqaci.zizmor.<audit>` with a page for every one of zizmor's audits and a red and a green
+  fixture for each that runs. zizmor is run offline at its regular persona with no configuration,
+  no honoured ignore comment and none of the caller's environment; a file it cannot parse is a
+  fault, and a zizmor ended by a signal or the time limit is exit 4. The online audits,
+  `forbidden-uses` and `insecure-url-scheme` have an identifier and a page but are not run yet, and
+  the pedantic and auditor audits show only in `rule`; `dbf.json` declares both. SARIF output names
+  zizmor as an extension. Expect new findings from `check` in workflows that were clean before.
+  A hazard both tools report has one owner where the owner reports everything the other would:
+  actionlint's `credentials` kind is dropped, so `actionsqaci.zizmor.hardcoded-container-credentials`
+  is the only identifier a finding of it carries, and `rules` states what the owner absorbs.
+  actionlint's "potentially untrusted" `expression` messages are kept, because zizmor's regular
+  persona does not report a `fromJSON` of an untrusted input; `dbf.json` declares the overlap.
+
+### Changed
+
+- `shellcheck` moves from v0.11.0 to v0.12.0.
+- `zizmor` moves from 1.32.0 to 1.33.1.
+- The composite action no longer adds `actions-qa` to `PATH` for the calling job's later steps; it
+  runs the program it installed by its full path. A step that called `actions-qa` after the action
+  has to install it with the release's `install.sh`.
+
+### Fixed
+
+- `actionsqaci.actionlint.action` and `actionsqaci.actionlint.workflow-call` no longer report
+  GitHub's self-repository form, `uses: $/path`, as a reference without a version.
+
+- **`actionsqaci.docsOnlyPush` judges the scope gate on `pull_request` too**
+  ([issue 71](https://github.com/LongTermSupport/actions-qa-ci/issues/71)): a workflow with a scope
+  gate and a `pull_request` trigger that documentation starts was not judged at all unless its `push`
+  trigger did (a filter that leaves documentation out, or tags only) or the record's `docsOnly.events`
+  named `pull_request`, so a skipped matrix job (one that reports no check of its own) went
+  unreported and a documentation-only pull request could not merge once that check was required.
+  The gate is now judged on `pull_request` by default; a workflow without a gate, and one whose
+  `pull_request` filter leaves documentation out, gets no new finding. Expect new findings in a
+  gated workflow whose jobs skip on the gate without `!cancelled()`, or that do not skip on it at
+  all, or that skip a matrix job. `pull_request_target` is not judged.
+
+## 0.6.1 — 2026-12-08
+
+### Fixed
+
+- **The release and update-tools pull requests say how to start their checks**
+  ([issue 81](https://github.com/LongTermSupport/actions-qa-ci/issues/81), still open): the dispatch of
+  `ci.yml` that 0.6.0 added did not unblock a pull request (its check runs sit on the head, but the pull
+  request stays blocked until a `pull_request` run exists), so it is removed. A pull request opened with
+  the workflow token starts no CI; close and reopen it to start the required checks. Starting them
+  automatically needs a token that starts workflows (a GitHub App token or fine-grained PAT as a
+  secret), which is the owner's decision.
+
+## 0.6.0 — 2026-12-08
+
+### Changed
+
+- **`actionsqaci.arm64Runner` asks every job to run on arm64, not one job per workflow**
+  ([issue 82](https://github.com/LongTermSupport/actions-qa-ci/issues/82)). Arm64 is the default and
+  leaving it out is a decision: a job that runs steps and does not run on arm64 is a finding at the
+  job's own key, in every workflow whatever starts it (a schedule, a manual run, a release,
+  `workflow_run` as well as a push or pull request). A job that must not run on arm64, or builds and
+  tests nothing, takes an exception in `.github/actions-qa-ci.yml` that names the workflow's `path`
+  and the `job`, with its reason. A workflow only another workflow calls (`workflow_call` alone) is
+  still not judged, and the gap is declared in `dbf.json`. A project that adopts this release adds
+  an exception for each job it keeps off arm64, or moves the job to a matrix.
+
+### Added
+
+- **`actionsqaci.armProtection`, under `check --online`, with no record entry needed**
+  ([issue 83](https://github.com/LongTermSupport/actions-qa-ci/issues/83)): the default branch
+  requires at least one status check; a job with an arm64 leg has that leg required whenever another
+  leg of it is; and every required check is one some job of a pull request workflow reports (a
+  stale name is a finding). It runs as a second online lane, `armProtection`, beside
+  `requiredChecksOnline`. An unreadable protection is no verdict, never clean.
+
+### Fixed
+
+- **`update-tools.yml` and `release.yml` commit through the API, so the commit is signed**
+  ([issue 88](https://github.com/LongTermSupport/actions-qa-ci/issues/88)): a main that requires signed
+  commits refused the unsigned commit git pushed as the bot. The branch is reset with the git refs API
+  and the commit made with `createCommitOnBranch`, which GitHub signs.
+- **The `actionsqaci.scopedRun` missing-gate finding names the section for a workflow that narrows its
+  own work** ([issue 77](https://github.com/LongTermSupport/actions-qa-ci/issues/77), second fault):
+  a repository with its own scope decision is pointed to "A repository with a scope gate of its own"
+  on the rule page, not only to `docsOnly.exempt`, which is wrong for it.
+- **`update-tools.yml` and `release.yml` start CI on the branch they open**
+  ([issue 81](https://github.com/LongTermSupport/actions-qa-ci/issues/81)): a pull request opened
+  with the workflow token starts no run, so the required checks never reported on it. Each now
+  dispatches `ci.yml` on its branch.
+
+## 0.5.0 — 2026-12-08
+
+### Added
+
+- **`actionsqaci.scopedRun` has an honest form for work no change scope can narrow**, declared
+  in `.github/actions-qa-ci.yml` with a reason (judged by `actionsqaci.unjustifiedException`):
+  - A workflow listed under `docsOnly.exempt` (one that must run for documentation too) runs in
+    full on every change by design and is asked for no scope gate: a pull-request title check, a
+    leak scan. A listed workflow that has a gate anyway is judged as before. An exempt entry now
+    excuses nothing only when neither `actionsqaci.docsOnlyPush` nor the missing gate would be
+    reported.
+  - `fullRun.indivisible` names a job with no partial form by `workflow` and `job`, with its
+    `reason`: a long install that may skip documentation but cannot run only what changed. A gate
+    whose answer no job reads passes when every job it scopes is declared there. An entry that
+    names no tracked workflow, a workflow with no gate, no job of it, a job that does not need the
+    gate and skip documentation by it, or a job that reads the scope is reported at the entry, by
+    a new `scopedRunRecord` lane on the record.
+  - The rule page gives guidance for a repository whose QA tool has its own full or diff
+    decision: feed it the gate's answer, move its full-run reasons into the record, and require a
+    check that reports in every scope.
+
+### Changed
+
+- **`actionsqaci.scopedRun` reports a nominal read of the scope**: upgrading may turn a green run
+  red. The scope must choose work: a print or a no-op of it (`echo`, `printf`, `:`, `true`,
+  `false`, `sleep`, `cat`, `tee`, `break`, `continue`, `return`), a comment, a test of presence or of `docs` alone, a test whose
+  answer a `;` discards, a test whose branches only print, and a step or job that runs on `'full'`
+  and only prepares (checkout, setup, cache, artifacts) and prints are no read. A `case` counts
+  only through an arm that names `full` or `changed`. An `if:` counts only when it compares the
+  scope itself with `==` or `!=` with `'full'` or `'changed'` in every branch of an `||`. An action
+  given the scope in its step's `env` now counts, as one given it through `with` did. Assignments, `$GITHUB_ENV` and `$GITHUB_OUTPUT` carry the scope to
+  later lines and steps of the job. The script is read line by line, not as a shell would
+  (`dbf.json`, `scoped-run-scripts-read-by-line`).
+
+## 0.4.0 — 2026-12-08
+
+### Added
+
+- **`actionsqaci.arm64Runner`**, on by default: upgrading may turn a green run red. A workflow
+  that a push, a pull request or a merge group starts (`push`, tag pushes included,
+  `pull_request`, `pull_request_target`, `merge_group`), and that has a job running steps (a
+  `run:` or `uses:` step), must run at least one such job on an arm64 runner. The check does not
+  tell whether the steps build or test anything, so a labeler, a Pages deploy or an upload-only
+  release is judged too.
+  - arm64 runners: a label `arm64` or `aarch64`, the only way a `self-hosted` runner counts; and,
+    for a runner without `self-hosted`, a GitHub-hosted label ending in `-arm`, or `macos-14`,
+    `macos-15`, `macos-26`, `macos-latest` or a `macos-*-xlarge` label (`-large` and `-intel` are
+    Intel).
+  - The matrix is expanded into its combinations as GitHub documents it: the product less its
+    `exclude` entries, each `include` added to every original combination it changes no original
+    value of, or kept as a combination of its own. Each combination is judged by itself. A matrix reference in `runs-on`, a `runs-on`
+    list or a group's `labels` (`matrix.<key>`, `matrix['<key>']`, or a field such as
+    `matrix.platform.runner`) is read in the combination; a list value written as one label stands
+    for its labels. A runner that cannot be read is not arm64, and the finding says so.
+  - An arm64 combination counts only when its failure is visible: the job's `continue-on-error`
+    is not true in it, and some step that runs code beyond preparation (`actions/checkout`,
+    `actions/setup-*`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`)
+    has none either.
+    `${{ matrix.<key> }}` is read in the combination, so an amd64-only experimental leg does not
+    stop the arm64 legs counting.
+  - A workflow that builds and tests nothing, or must not run on arm64, takes an exception for the
+    identifier in `.github/actions-qa-ci.yml` stating why, by `path` or for the whole repository.
+    The exception names no `job` or `step`: one that does matches nothing and is reported stale.
+  - A job that calls a reusable workflow is not judged, and a job's `if:` is not read (both
+    declared in `dbf.json`).
+
+## 0.3.0 — 2026-12-05
+
+### Added
+
+- **The release triggers of the reference.** `fullRun.triggers` may name `release-branch`, a push to
+  one of `releaseBranches`, which runs the full suite (the release being prepared); `release-pr`
+  also fires on a pull request whose title matches `fullRun.releaseTitle` (default `^Release
+  v?[0-9]+\.[0-9]+\.[0-9]+`, a Go regular expression). `actions-qa scope` takes the title as
+  `--title`. `releaseBranches` is needed by either trigger and `releaseTitle` needs `release-pr`.
+
+### Fixed
+
+- A push to a branch other than the default is measured from its merge base with the default branch,
+  not from the last push (`github.event.before`): a documentation-only commit pushed to a feature
+  branch could hide an earlier red code commit of the same branch. The `scopedRun` example and this
+  repository's own CI gate do so, and `actionsqaci.docsOnlyPush` reports a gate that reads
+  `github.event.before` and takes no `git merge-base`.
+
+- `actionsqaci.docsOnlyPush` reports a scope gate that lists the changed files with `git diff
+  --name-only` or `--name-status` and no `--no-renames`. Without it a rename of `main.go` to
+  `docs/main.go` lists only `docs/main.go`, which counts as documentation, so the removal of code was
+  judged docs-only. The examples (the `scopedRun` page, the README) and this repository's own CI
+  gate now pass `--no-renames`.
+
+- `actionsqaci.docsOnlyPush` and `actionsqaci.scopedRun` read the scope gate by what it does, not by
+  words. A job's skip condition must skip documentation (`!= 'docs'`, or `== 'changed'` or
+  `'full'`): `== 'docs'`, a bare answer and `... || true` are reported. A job that skips on the gate
+  must also run when the gate fails (`!cancelled()` or `always()` in its `if:`); before, a failed
+  gate skipped it and it reported success. `echo actions-qa scope` is no gate. And the scope is
+  read only when the work uses it: an `env` nothing reads and a step `if:` that only compares with
+  `'docs'` no longer satisfy `scopedRun`. A gate job may be run as `go run ./cmd/actions-qa scope`,
+  by a path or with a leading `VAR=value`.
+
+- The default `judge-change` paths now cover what judges everything: `qa/**`, `.golangci.*` and
+  `tools.lock`, at the root and nested (`**/qa/**`, `**/.golangci.*`, `**/tools.lock`), beside
+  `.github/**`, `go.mod`, `go.sum`, `go.work` and the other manifests. Before, a project had to list
+  its lint configuration and pinned tools in `fullRun.judgePaths`, and one that did not ran a
+  scoped (changed-only) lint after editing the lint configuration. The scope page no longer says
+  `.github/**` covers linter configuration. A repository that keeps such a file outside these
+  paths still adds it to `judgePaths`.
+
+- `actionsqaci.scopedRun` no longer reports three things that are not defects. A workflow whose
+  every job calls a reusable workflow (`uses:`) is not asked for a scope gate: the called workflow
+  has its own. A record that states no `fullRun.triggers` demands nothing of a workflow's `on:`
+  (the defaults are the project's, and another workflow may fire them); one that states them is
+  still held to each. `scheduled` is optional: leaving it out needs no `unscheduledReason`. And an
+  `if:` is a full-run condition outside the named set only when it reads the event, the refs, the
+  manual inputs or the schedule; a guard on `github.event.pull_request.draft` or `.head.repo.fork`
+  is allowed.
+
+- `actionsqaci.docsOnlyPush` and the `actionsqaci.scopedRun` standard no longer require a docs-only
+  change to run "the gate alone". A job that reads the gate's answer in its own `env`, script,
+  `with:` or step `if:` decides for itself what runs, and need not skip, so the repository-wide
+  defences (record, suppression, summary, docs, ci) can run on documentation. A workflow in which no
+  job reads the answer itself (the gate alone runs on documentation), in a repository that tracks `docs/defences/*.md` pages, is now reported: those
+  pages are judged by defences the skip hides, and a broken page merged green.
+
+- `actionsqaci.docsOnlyPush` reports a job that calls a reusable workflow (`uses:`), or a matrix job
+  (unnamed, or named from its matrix), when it skips on the scope gate: a skipped caller reports no check of its own,
+  so its nested required checks stay Expected and a docs-only change cannot merge. The job must run,
+  pass the answer as an input (`with:`) and let the called workflow skip its steps; a caller that does
+  is accepted without an `if:` of its own.
+
+### Added
+
+- The project record's `docsOnly.inputs` and `docsOnly.exempt` lists for
+  `actionsqaci.docsOnlyPush`, each entry with a `reason`. An input (`path`, a path or pattern)
+  names a documentation file the build or the tests read: it is no longer treated as
+  documentation, so a workflow's filter may take it back in. An exempt entry (`workflow`, a file
+  directly in `.github/workflows`) opts one workflow out of the check. A missing or generic reason
+  is an `actionsqaci.unjustifiedException` finding. An input that matches no tracked file, and an
+  exempt entry naming no tracked workflow or one a docs-only change does not start, is an
+  `actionsqaci.docsOnlyPush` finding at the record. An empty list, a duplicate, an input that
+  names a `docsOnly.paths` file or leaves nothing to probe, and an exempt entry outside
+  `.github/workflows` are refused.
+- `actions-qa scope --event E [--ref R] [--head-ref H]` reads the files a change touches, one a
+  line on standard input, and prints `scope=docs|changed|full` and `full-trigger=<name>` for
+  `$GITHUB_OUTPUT`. Documentation is what `actionsqaci.docsOnlyPush` defines (the record's
+  `docsOnly.paths` and `docsOnly.inputs` included). A full run comes only from a named trigger the
+  record declares (`release-tag`, `release-pr`, `manual`, `judge-change`, `scheduled`), or from
+  `unknown-change` when no changed file is given.
+- The project record's `fullRun` section: `triggers` (default `release-tag`, `manual`,
+  `judge-change`, `scheduled`), `releaseBranches`, `judgePaths` and `unscheduledReason`.
+  `judge-change` cannot be left out, leaving out `scheduled` needs a reason, and `release-pr`
+  and `releaseBranches` need each other.
+- `actionsqaci.docsOnlyPush` accepts a workflow that starts on every push, as one whose jobs are
+  required checks must, when a first job runs `actions-qa scope` and exports the answer, and
+  every other job needs it with an `if:` that reads the answer, or needs a job that does without
+  `always()` or `cancelled()`. A skipped job reports success, so a docs-only commit passes at once.
+  A gate whose answer is no job output, or is never consulted, is reported at the gate, and a job
+  that does not skip at the job.
+- `actionsqaci.scopedRun` holds every QA workflow (one triggered on `pull_request`, or with a
+  scope gate) to one standard, written on its page: it has a scope gate, some job's work reads
+  the scope, no QA job (one that needs the gate) or its steps has an `if:` that decides on what
+  started the run, and every declared full-run trigger can fire. A publish job that does not
+  need the gate is not judged. A pull-request workflow with no gate is now a finding.
+  `release-pr` is a pull request whose head is a release branch; a push to the default branch
+  is never a full run by itself.
+
+## 0.2.0 — 2026-11-18
+
+### Added
+
+- `check --file <path>` checks one file from any working directory. The path is absolute or
+  relative to the working directory, and the repository is the nearest directory above the file
+  holding `.git` (a directory, or a worktree's or submodule's `.git` file). The run uses that
+  repository's project record and `.github/actionlint.yaml` runner labels, and reports the file
+  by its path there. `--format json` gives `id`, `path`, `line`, `col`, `severity`, `message`,
+  `excepted` and `exceptionKey` for each finding. A file in no repository is refused with exit 2.
+
+## 0.1.2 — 2026-11-18
+
+### Changed
+
+- `actionsqaci.pushConcurrency` accepts a run per push beside a shared group per pull request:
+  a group whose per-run value sits only in the second arm of
+  `github.event_name == 'pull_request' && <shared value> || <per-run value>`, with
+  `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. A per-run group in any other
+  form, or with any other `cancel-in-progress`, is still reported, and the finding now names the
+  accepted shape. The expression is matched as text, not evaluated (a new known gap in
+  `dbf.json`).
+
+## 0.1.1 — 2026-11-18
+
+### Changed
+
+- `actionsqaci.actionlint.runner-label` accepts the custom self-hosted runner labels the project
+  declares under `self-hosted-runner: labels:` in `.github/actionlint.yaml` (or `.yml`). A project
+  on a self-hosted pool declares its labels once instead of seeing every job reported. The file's
+  ignores and configuration variables are still not applied.
+
+## 0.1.0 — 2026-11-18
+
+### Added
+
 - The repository floor: the Go module, the `actions-qa` command with `version [--json]` and
   `help`, the documented exit codes, the `dbf.json` conformance declaration and a continuous
   integration workflow.
@@ -38,27 +328,14 @@
   without end is exit 4, naming the lane and the file, and is never reported as clean; a lane
   that fails on its own account is exit 3. The `rule` harness still runs actionlint in its own
   process, which `dbf.json` declares.
-- The zizmor backend: a `zizmor` lane that audits workflows, composite actions and the
-  Dependabot file, reporting each finding as `actionsqaci.zizmor.<audit>` with a page for every
-  one of zizmor's audits and a red and a green fixture for each that runs. zizmor is the pinned
-  static executable taken from its PyPI wheel (verified by sha256, never taken from `PATH`),
-  run offline at its regular persona with no configuration, no honoured ignore comment and none
-  of the caller's environment; a file it cannot parse is a fault and a zizmor ended by a signal or
-  the time limit is exit 4. The online audits, `forbidden-uses` and `insecure-url-scheme` have an
-  identifier and a page but are not run yet, and the pedantic and auditor audits show only in
-  `rule`; `dbf.json` declares both. The `rule` harness shows what any audit finds at zizmor's widest persona.
-  A hazard both tools report has one owner where the owner reports everything the other would:
-  actionlint's `credentials` kind is dropped, so `actionsqaci.zizmor.hardcoded-container-credentials`
-  is the only identifier a finding of it carries, and `rules` states what the owner absorbs.
-  actionlint's "potentially untrusted" `expression` messages are kept, because zizmor's regular
-  persona does not report a `fromJSON` of an untrusted input; `dbf.json` declares the overlap.
 - Two guards against suppression outside the project record. `actionsqaci.inlineSuppression`
   refuses a comment that tells a tool to leave a finding out (`# zizmor: ignore`,
   `# ratchet:exclude`, `# shellcheck disable=`) in a workflow or action, which closes the declared
   gap that a ShellCheck directive in a `run:` script went unreported.
   `actionsqaci.nativeSuppressionConfig` refuses a zizmor configuration file, an actionlint
   configuration with an `ignore` key and a pinact configuration with `ignore_actions`; `check`
-  now looks for those files by default. The guards read files and do not lint them.
+  now looks for those files by default. The guards read files and do not lint them, so a
+  composite action is still named as one no lane lints.
 - `actionsqaci.templateDrift` and the record's `templates` section (a `source` and its `copies`):
   a copy that differs from its source in any byte is a finding at the copy, naming the first
   differing line, and a source or copy that is missing, not a plain file or over 1 MiB is a
@@ -102,9 +379,9 @@
   that fails leaves the old file, and another name hard-linked to it keeps the old content.
 - The record's `analyse.include` section: patterns of tracked `.yml` or `.yaml` files outside the
   default set that the project wants analysed (a shipped template, say). An included workflow is
-  linted by actionlint and zizmor and guarded against inline suppression; an included
-  `action.yml` is audited by zizmor and guarded against inline suppression. Such a file can be
-  named on the command line like any other. A pattern that
+  linted by actionlint and guarded against inline suppression; an included `action.yml` is
+  guarded against inline suppression and named on standard error as linted by no lane, like a
+  default-set action. Such a file can be named on the command line like any other. A pattern that
   names no such file is an `actionsqaci.lintCoverage` finding at its entry; a file asked for that
   is a link, is missing or has an unprintable name is exit 4.
 - The `github` output format (`--format github`, or `ACTIONS_QA_FORMAT=github`): workflow
@@ -112,7 +389,7 @@
   format prints it. Every format now prints a path that starts `::` or `##[` quoted, so a file
   name cannot be read by the Actions runner as a workflow command.
 - `check --sarif <file>`: writes the findings as one SARIF 2.1.0 log with a single run (driver
-  `actions-qa-ci`, actionlint, ShellCheck and zizmor as extensions with their versions, the upstream
+  `actions-qa-ci`, actionlint and ShellCheck as extensions with their versions, the upstream
   identifier in each result's properties). A finding covered by an exception stays in the log with
   an external suppression. The file is never written through a symbolic link or to a pipe, and a
   link in the repository cannot send it outside; a log that is asked for and cannot be written is
@@ -121,3 +398,34 @@
   findings, exiting 1 when it fires.
 - The `text`, `agent` and `json` output formats, and the finding model with its identifier
   scheme.
+- Four trigger-hygiene checks on every workflow, each reported at the workflow with the fix:
+  - `actionsqaci.docsOnlyPush`: a push that changes only documentation starts no run. The push
+    trigger's `paths` or `paths-ignore` filter is read as GitHub reads it (in order, `!`
+    negation, last match wins) and must leave out each file of a docs-only change; re-including
+    instruction Markdown such as `CLAUDE.md` is fine. The files are `README.md`, nested Markdown
+    and anything under `docs/`, and the events `push`; the record's `docsOnly` section can add
+    files (`paths`) and `pull_request` (`events`) but never remove a default.
+  - `actionsqaci.pushConcurrency`: a workflow a push to `main` starts has a concurrency group, at
+    the top or on every job, not built from a per-run value such as `github.sha`;
+    `cancel-in-progress` stays the repository's choice.
+  - `actionsqaci.workflowRunFanout`: a job started by `workflow_run` on a completed run gates on
+    an allowlist of the watched run's conclusions, or inherits a gated job's skip, so a cancelled
+    run starts nothing. A job that must see every conclusion takes an exception in the record.
+  - `actionsqaci.scheduleBudget`: a workflow's crons start no more runs a day than the record's
+    `scheduleBudget.maxRunsPerDay` (hourly unless stated; it cannot be raised above hourly, so a
+    faster schedule takes an exception with its reason), and a cron that cannot be read is a
+    finding.
+- This repository's own CI no longer runs on a push to `main` that changes only documentation.
+- Releases, and a one-step way to adopt one. A release publishes a bundle for `linux_amd64` and
+  `linux_arm64` (`actions-qa`, the pinned tools and their licences, with ShellCheck's source
+  named), `checksums.txt` and an `install.sh` that verifies the bundle before installing it.
+  The composite action at the repository root (`uses: LongTermSupport/actions-qa-ci@<commit of a
+  release tag>`) installs the release its `VERSION` file names, or the `version` input, and runs
+  `actions-qa check --format github` (the `args` input). The version is decided from this
+  changelog by `actions-qa-dev release next|cut|pending|notes`, and `actions-qa-dev fetch
+  --platform` fetches another platform's tools. No SBOM or attestation is published yet
+  (`dbf.json`).
+
+### Changed
+
+- `zizmor` moves from 1.31.1 to 1.32.0.

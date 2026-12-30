@@ -21,14 +21,21 @@ Generated from the registry; do not edit. Regenerate it with
 | `actionsqaci.actionlint.syntax-check` | A workflow file is valid GitHub Actions workflow syntax | [page](actionsqaci.actionlint.syntax-check.md) |
 | `actionsqaci.actionlint.workflow-call` | A reusable-workflow call passes the inputs and secrets the callee declares | [page](actionsqaci.actionlint.workflow-call.md) |
 | `actionsqaci.agentSummaryCurrent` | The generated region of CLAUDE.md or AGENTS.md lists the defences this build has and what the project record narrows | [page](actionsqaci.agentSummaryCurrent.md) |
+| `actionsqaci.arm64Runner` | Every job that runs steps, in every workflow whatever starts it, runs on arm64, unless the project record opts that job out with a reason | [page](actionsqaci.arm64Runner.md) |
+| `actionsqaci.armProtection` | Under --online: the default branch is protected with required status checks, each job that has an arm64 leg has it required whenever another leg of it is, and every required check is one some job produces | [page](actionsqaci.armProtection.md) |
+| `actionsqaci.docsOnlyPush` | A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa scope that every other job skips on | [page](actionsqaci.docsOnlyPush.md) |
 | `actionsqaci.inlineSuppression` | No comment tells zizmor, ratchet or ShellCheck to leave a finding out | [page](actionsqaci.inlineSuppression.md) |
 | `actionsqaci.lintCoverage` | Every git-tracked file that is workflow-shaped or action-shaped is analysed, or declared unanalysed with a justification | [page](actionsqaci.lintCoverage.md) |
 | `actionsqaci.nativeSuppressionConfig` | No tool's own configuration file suppresses a finding: zizmor's file, an actionlint ignore, a pinact ignore_actions | [page](actionsqaci.nativeSuppressionConfig.md) |
+| `actionsqaci.pushConcurrency` | A workflow triggered by a push to main has a concurrency group keyed so that runs on main collapse | [page](actionsqaci.pushConcurrency.md) |
 | `actionsqaci.requiredChecks` | Every status check the project record requires is the name of a job in a workflow triggered on pull_request | [page](actionsqaci.requiredChecks.md) |
+| `actionsqaci.scheduleBudget` | A workflow's cron schedules start no more runs a day than the budget, hourly unless the project record states less | [page](actionsqaci.scheduleBudget.md) |
+| `actionsqaci.scopedRun` | A QA workflow has an actions-qa scope gate, runs in the scope of the change, and runs its full suite only on a named trigger the project declares | [page](actionsqaci.scopedRun.md) |
 | `actionsqaci.shellcheck.SC<nnnn>` | Shell in a run: step has no ShellCheck error or warning | [page](actionsqaci.shellcheck.md) |
 | `actionsqaci.staleException` | Every exception in the project record matches a finding in a full run | [page](actionsqaci.staleException.md) |
 | `actionsqaci.templateDrift` | Each declared copy of a template is byte-identical to its source, and a missing source or copy is a finding | [page](actionsqaci.templateDrift.md) |
-| `actionsqaci.unjustifiedException` | Every exception in the project record states a hazard, a scope and a decision, and every unanalysed file a hazard and a scope, none of them generic | [page](actionsqaci.unjustifiedException.md) |
+| `actionsqaci.unjustifiedException` | Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job a reason, none of them generic | [page](actionsqaci.unjustifiedException.md) |
+| `actionsqaci.workflowRunFanout` | A job started by workflow_run gates on an allowlist of the watched run's conclusions, so a cancelled run starts nothing | [page](actionsqaci.workflowRunFanout.md) |
 | `actionsqaci.zizmor.adhoc-packages` | No run: step installs a package by name; dependencies come from a lock file | [page](actionsqaci.zizmor.adhoc-packages.md) |
 | `actionsqaci.zizmor.anonymous-definition` | Every workflow and action definition has a name: (reported by the rule only: zizmor's regular persona, which check runs, leaves it out) | [page](actionsqaci.zizmor.anonymous-definition.md) |
 | `actionsqaci.zizmor.archived-uses` | No uses: refers to an archived repository | [page](actionsqaci.zizmor.archived-uses.md) |
@@ -66,6 +73,7 @@ Generated from the registry; do not edit. Regenerate it with
 | `actionsqaci.zizmor.unpinned-tools` | The known tool-downloading actions (setup-trivy, load-secrets-action) are given a version, not none or latest | [page](actionsqaci.zizmor.unpinned-tools.md) |
 | `actionsqaci.zizmor.unpinned-uses` | uses: is pinned to a full commit SHA | [page](actionsqaci.zizmor.unpinned-uses.md) |
 | `actionsqaci.zizmor.unredacted-secrets` | A secret is used whole, not as a field of structured data the runner would not redact | [page](actionsqaci.zizmor.unredacted-secrets.md) |
+| `actionsqaci.zizmor.unsafe-checkout` | actions/checkout's refusal to check out fork code on a privileged trigger is not turned off | [page](actionsqaci.zizmor.unsafe-checkout.md) |
 | `actionsqaci.zizmor.unsound-condition` | An if: condition does not hold a fenced expression in a block scalar that keeps its newline, which makes it always true | [page](actionsqaci.zizmor.unsound-condition.md) |
 | `actionsqaci.zizmor.unsound-contains` | contains() searches a list, not a string a partial match could satisfy | [page](actionsqaci.zizmor.unsound-contains.md) |
 | `actionsqaci.zizmor.unsound-ternary` | A && / \|\| pseudo-ternary does not have a statically falsy true value | [page](actionsqaci.zizmor.unsound-ternary.md) |
