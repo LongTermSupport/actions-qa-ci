@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.5 — 2026-12-30
+
 ### Fixed
 
 - `check` no longer discards every finding when one lane fails: the other lanes run and their
