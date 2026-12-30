@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
+	"github.com/LongTermSupport/actions-qa-ci/internal/gitindex/gitindextest"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
 
@@ -22,6 +23,7 @@ func TestArtefactRetentionReportsAnEntryForAFileThatIsNotJudged(t *testing.T) {
 		"included":     {entry + "analyse:\n  include:\n    - tools/*/action.yml\n", 0},
 	} {
 		inTree(t, map[string]string{action: composite, record.Path: c.record})
+		gitindextest.Write(t, ".", gitindextest.Files(action)...)
 		got, err := firstparty.CheckArtefactRetention(everything)(record.Path)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
