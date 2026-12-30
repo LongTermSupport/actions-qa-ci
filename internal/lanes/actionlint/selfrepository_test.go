@@ -42,6 +42,21 @@ func TestTheSelfRepositoryFormIsNotReportedAsAMissingRef(t *testing.T) {
 	}
 }
 
+// A job calls a workflow file, so the form that names anything else is still refused.
+func TestAJobThatCallsSomethingOtherThanAWorkflowFileIsStillReported(t *testing.T) {
+	for _, uses := range []string{"$/my-action", "$/.github/workflows/sub/r.yml", "$/.github/workflows/r.txt", "$/"} {
+		target := inProject(t, fixture{
+			target: ".github/workflows/w.yml",
+			files:  map[string]string{".github/workflows/w.yml": "name: x\non: push\njobs:\n  a:\n    uses: " + uses + "\n"},
+		})
+
+		found, err := actionlint.Lint(target)
+		if err != nil || len(found) == 0 {
+			t.Errorf("%s: findings %+v, error %v; want one", uses, found, err)
+		}
+	}
+}
+
 func TestTheSelfRepositoryFormCallsAReusableWorkflow(t *testing.T) {
 	target := inProject(t, fixture{
 		target: ".github/workflows/w.yml",

@@ -73,7 +73,7 @@ Generated from the registry; do not edit. Regenerate it with
 | `actionsqaci.zizmor.unpinned-tools` | The known tool-downloading actions (setup-trivy, load-secrets-action) are given a version, not none or latest | [page](actionsqaci.zizmor.unpinned-tools.md) |
 | `actionsqaci.zizmor.unpinned-uses` | uses: is pinned to a full commit SHA | [page](actionsqaci.zizmor.unpinned-uses.md) |
 | `actionsqaci.zizmor.unredacted-secrets` | A secret is used whole, not as a field of structured data the runner would not redact | [page](actionsqaci.zizmor.unredacted-secrets.md) |
-| `actionsqaci.zizmor.unsafe-checkout` | actions/checkout's refusal to check out fork code on a privileged trigger is not turned off | [page](actionsqaci.zizmor.unsafe-checkout.md) |
+| `actionsqaci.zizmor.unsafe-checkout` | actions/checkout's refusal to check out fork code is not turned off | [page](actionsqaci.zizmor.unsafe-checkout.md) |
 | `actionsqaci.zizmor.unsound-condition` | An if: condition does not hold a fenced expression in a block scalar that keeps its newline, which makes it always true | [page](actionsqaci.zizmor.unsound-condition.md) |
 | `actionsqaci.zizmor.unsound-contains` | contains() searches a list, not a string a partial match could satisfy | [page](actionsqaci.zizmor.unsound-contains.md) |
 | `actionsqaci.zizmor.unsound-ternary` | A && / \|\| pseudo-ternary does not have a statically falsy true value | [page](actionsqaci.zizmor.unsound-ternary.md) |
