@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `actions-qa rule` exits 4, not 3, when a rule cannot reach a verdict, as `check` does.
 - `actionsqaci.pushConcurrency` reads a context name in any case, as GitHub does, so a group built
   from `github.RUN_ID` is now reported.
 - `actionsqaci.lintCoverage` reads a tracked YAML file up to 16 MiB (was 1 MiB), so a larger
