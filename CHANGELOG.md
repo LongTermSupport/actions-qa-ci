@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.2 — 2026-12-30
+
 ### Fixed
 
 - **A job 0.7.1 passed may now be reported:** `actionsqaci.arm64Runner` matches a matrix
