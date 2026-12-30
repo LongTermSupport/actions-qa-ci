@@ -8,6 +8,9 @@
   start, and that can cancel a run in progress, gives the two one concurrency group for a branch
   ([issue 98](https://github.com/LongTermSupport/actions-qa-ci/issues/98)). Expect new findings
   where the group uses `github.ref`; write `github.head_ref || github.ref_name`.
+- `actionsqaci.singleDocument`: content after the first YAML document of a workflow or action
+  file is reported, because no other check reads it
+  ([issue 106](https://github.com/LongTermSupport/actions-qa-ci/issues/106)).
 
 ### Changed
 

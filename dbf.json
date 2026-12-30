@@ -35,10 +35,6 @@
       "description": "The SARIF log gives each rule's helpUri as its page on the default branch, where the design puts it at the release tag, because the program has no release version to name a tag with until the distribution phase (phase 7). The log names no driver version either."
     },
     {
-      "id": "workflow-second-document-unread",
-      "description": "A workflow file holding a second YAML document is analysed on its first document only, and the second is not read; whether GitHub accepts such a file is not confirmed, so it stays a gap until the lint-coverage check (phase 6) decides it."
-    },
-    {
       "id": "push-concurrency-default-branch-is-main",
       "description": "actionsqaci.pushConcurrency takes a push to main to be a push to the default branch. The repository's real default branch is not read, so a workflow that pushes only to a default branch with another name is not checked."
     },

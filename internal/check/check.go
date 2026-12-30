@@ -27,8 +27,8 @@ type Lane struct {
 	// crash the process it runs in or never finish. The program runs such a lane in a child
 	// process (see Isolated).
 	Isolated bool
-	// Guard says the lane only guards against a way to suppress a finding: it is not a lint of
-	// the file's content, so a workflow or action that only guard lanes select is still named as
+	// Guard says the lane only guards against a way to suppress a finding or to leave content
+	// unanalysed: it is not a lint of the file's content, so a workflow or action that only guard lanes select is still named as
 	// one nothing lints.
 	Guard bool
 	// Subject is set on a lane that is about the project and not about one file: in a run over

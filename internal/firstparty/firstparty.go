@@ -47,6 +47,10 @@ func Rules(known func(id string) bool) []registry.Rule {
 		ID:      RequiredChecks,
 		Summary: "Every status check the project record requires is the name of a job in a workflow triggered on pull_request",
 		Check:   CheckRequiredChecks(known),
+	}, {
+		ID:      SingleDocument,
+		Summary: "A workflow or action file holds one YAML document, so that nothing in it is left unanalysed",
+		Check:   CheckSingleDocument,
 	}, lintCoverageRule(known), arm64RunnerRule(), armProtectionRule()}
 	return append(rules, TriggerRules(known)...)
 }
