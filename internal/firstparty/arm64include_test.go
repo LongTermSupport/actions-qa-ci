@@ -37,6 +37,9 @@ func TestArm64RunnerIncludeOverwritesAndNumberForms(t *testing.T) {
 		"a number with an underscore":      {excluding("1000", "1_000"), 0},
 		"a quoted number with that zero":   {excluding("'010'", "10"), 1},
 		"a quoted text keeps its own zero": {excluding("'010'", "'10'"), 0},
+		// A string compared with a number converts by the expression rules, not by YAML's.
+		"a string the expression rules do not read as infinity": {excluding("'.inf'", ".inf"), 0},
+		"a string they read as infinity":                        {excluding("'Infinity'", ".inf"), 1},
 	}
 
 	for name, c := range cases {
