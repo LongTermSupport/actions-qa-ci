@@ -38,6 +38,12 @@ func TestEventConcurrencyKeyRequiresOneGroupForAPushAndAPullRequestOfABranch(t *
 		"push ignoring some":        {"on:\n  push:\n    branches-ignore: [main]\n  pull_request:\n" + byRef + oneJob, 1},
 		"no pull request":           {"on: push\n" + byRef + oneJob, 0},
 		"no push":                   {"on: pull_request\n" + byRef + oneJob, 0},
+		"push of main and master":   {"on:\n  push:\n    branches: [main, master]\n  pull_request:\n" + byRef + oneJob, 0},
+		"per run, main ignored":     {"on:\n  push:\n    branches-ignore: [main]\n  pull_request:\n" + group("ci-${{ github.head_ref || github.run_id }}", "true") + oneJob, 1},
+		"cancel False":              {both + group("ci-${{ github.ref }}", "False") + oneJob, 0},
+		"contexts in capitals":      {both + group("ci-${{ GitHub.Ref }}", "true") + oneJob, 1},
+		"a push-only job's group":   {both + "jobs:\n  a:\n    if: github.event_name == 'push'\n    concurrency:\n      group: d-${{ github.ref }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n", 0},
+		"a job for either event":    {both + "jobs:\n  a:\n    if: github.event_name == 'push' || github.actor != 'x'\n    concurrency:\n      group: d-${{ github.ref }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n", 1},
 		"a job's group":             {both + "jobs:\n  a:\n    concurrency:\n      group: a-${{ github.ref }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n", 1},
 	}
 

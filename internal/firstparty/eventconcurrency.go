@@ -3,6 +3,7 @@ package firstparty
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -20,6 +21,9 @@ var (
 		"github.head_ref||github.ref_name", "",
 		"github.event.pull_request.head.ref||github.ref_name", "",
 	)
+	// oneEvent is a job condition that admits one of the two events, so the job's group is never
+	// shared between them.
+	oneEvent = regexp.MustCompile(`github\.event_name=='(push|pull_request)'`)
 	// differsByEvent are the contexts that do not hold the same value in a push run and in a pull
 	// request run of one branch.
 	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|event\.(pull_request|number|ref))\b`)
@@ -29,8 +33,9 @@ const eventConcurrencyFix = "key the group on github.head_ref || github.ref_name
 
 // CheckEventConcurrencyKey is the check on one workflow that a push to a branch and a pull
 // request both start: a finding at each concurrency that can cancel a run in progress and whose
-// group, matched as text, differs between the two for one branch. A group built per run is
-// actionsqaci.pushConcurrency's to judge and is left alone.
+// group, matched as text, differs between the two for one branch. Where a push can start on the
+// default branch, a group built per run is actionsqaci.pushConcurrency's to judge and is left
+// alone.
 func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 	top, err := readWorkflow(file)
 	if err != nil || top == nil {
@@ -45,7 +50,9 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 	owners := []*yaml.Node{top}
 	if _, jobs := entry(top, "jobs"); jobs != nil && jobs.Kind == yaml.MappingNode {
 		for i := 1; i < len(jobs.Content); i += 2 {
-			owners = append(owners, resolve(jobs.Content[i]))
+			if job := resolve(jobs.Content[i]); !runsOnOneEvent(job) {
+				owners = append(owners, job)
+			}
 		}
 	}
 
@@ -53,10 +60,12 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 	for _, owner := range owners {
 		key, concurrency := entry(owner, "concurrency")
 		group, grouped := groupOf(concurrency)
-		if !grouped || !canCancel(concurrency) || perRun(group) != "" {
+		judgedForPush := perRun(group) != "" && admitsDefaultBranch(push.config)
+		if !grouped || !canCancel(concurrency) || judgedForPush {
 			continue
 		}
-		rest := oneBranchValues.Replace(strings.Join(strings.Fields(group), ""))
+		// GitHub reads context names without regard to case.
+		rest := oneBranchValues.Replace(strings.ToLower(strings.Join(strings.Fields(group), "")))
 		differs := differsByEvent.FindString(rest)
 		if differs == "" {
 			continue
@@ -79,7 +88,8 @@ func admitsOtherBranch(push *yaml.Node) bool {
 	branches, filtered := list(push, "branches")
 	if filtered {
 		for _, pattern := range branches {
-			if pattern != "main" && !strings.HasPrefix(pattern, "!") {
+			// master is left out too: it is a default branch name no pull request comes from.
+			if !slices.Contains(defaultBranches, pattern) && pattern != "master" && !strings.HasPrefix(pattern, "!") {
 				return true
 			}
 		}
@@ -102,7 +112,19 @@ func canCancel(concurrency *yaml.Node) bool {
 	if cancel == nil {
 		return false
 	}
-	written := strings.Join(strings.Fields(cancel.Value), "")
+	written := strings.ToLower(strings.Join(strings.Fields(cancel.Value), ""))
 
 	return written != "false" && written != "${{false}}"
+}
+
+// runsOnOneEvent says whether a job's condition names one of the two events and offers no other
+// way to run.
+func runsOnOneEvent(job *yaml.Node) bool {
+	_, condition := entry(job, "if")
+	if condition == nil {
+		return false
+	}
+	written := strings.Join(strings.Fields(condition.Value), "")
+
+	return oneEvent.MatchString(written) && !strings.Contains(written, "||")
 }

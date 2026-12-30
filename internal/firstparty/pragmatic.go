@@ -895,7 +895,7 @@ func perRun(group string) string {
 
 const perRunOnPushFix = "a run per push is kept only in the shape group: \"...${{ github.event_name == 'pull_request' && <shared value> || github.run_id }}\" with cancel-in-progress: \"${{ github.event_name == 'pull_request' }}\""
 
-const concurrencyFix = "add at the top of the workflow concurrency: {group: \"${{ github.workflow }}-${{ github.ref }}\"}; cancel-in-progress stays this repository's choice (true cancels a superseded run, false lets the running one finish and keeps only the newest pending run)"
+const concurrencyFix = "add at the top of the workflow concurrency: {group: \"${{ github.workflow }}-${{ github.ref }}\"}; cancel-in-progress stays this repository's choice (true cancels a superseded run, false lets the running one finish and keeps only the newest pending run); where a branch push and a pull request both start it, key on github.head_ref || github.ref_name instead (actionsqaci.eventConcurrencyKey)"
 
 // CheckPushConcurrency is the check on one workflow triggered by a push to main: a finding when
 // it has no concurrency group, or one built from a value that differs in every run, so each

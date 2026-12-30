@@ -11,10 +11,11 @@ The group is matched as text with its whitespace removed, not evaluated (`dbf.js
 `github.event.pull_request.head.ref || github.ref_name` are set aside, a group that still uses
 `github.ref`, `github.ref_name`, `github.head_ref`, `github.base_ref`, `github.event_name`,
 `github.event.pull_request`, `github.event.number` or `github.event.ref` is reported, at the
-workflow's `concurrency` or a job's. A group built from a per-run value is left to
-`actionsqaci.pushConcurrency`.
+workflow's `concurrency` or a job's. A job whose `if` names `push` or `pull_request` alone, with
+no `||`, is not judged. Where a push can start on `main`, a group built from a per-run value is
+left to `actionsqaci.pushConcurrency`.
 
-A push trigger counts when it can start for a branch other than `main`: a `branches` filter that
+A push trigger counts when it can start for a branch other than `main` or `master`: a `branches` filter that
 names another, a `branches-ignore`, or neither with no tag filter. A push to `main` alone never
 shares a branch with a pull request.
 
@@ -33,6 +34,9 @@ concurrency:
 ```
 
 Or start the workflow once: filter `push` to `main`, and let `pull_request` cover branches.
+Prefer this where forks open pull requests: a fork's pull request from its own `main` has the
+branch name `main`, so under the group above it shares, and can cancel, the run of a push to
+`main`.
 
 ## Exceptions
 
