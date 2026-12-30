@@ -2,6 +2,7 @@ package firstparty
 
 import (
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -83,40 +84,76 @@ func looselyEqual(value, literal *yaml.Node) bool {
 	return asNumber(value) == asNumber(literal)
 }
 
-// isText says whether GitHub reads a scalar as a string: anything but a boolean, a number or a
-// null, a date among them, which the YAML library tags apart.
+// quotedStyles are the ways of writing a scalar that make it a string whatever it says.
+const quotedStyles = yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle | yaml.LiteralStyle | yaml.FoldedStyle
+
+// plainWords are the unquoted scalars GitHub reads as a boolean or a null, with the number each
+// converts to.
+var plainWords = map[string]float64{
+	"true": 1, "True": 1, "TRUE": 1, "false": 0, "False": 0, "FALSE": 0,
+	"": 0, "~": 0, "null": 0, "Null": 0, "NULL": 0,
+}
+
+// isText says whether GitHub reads a scalar as a string: one that is quoted or tagged so, or an
+// unquoted one that is no boolean, null or number as its own reader has them (actions/runner,
+// YamlObjectReader.cs), which the YAML library's tags do not follow.
 func isText(node *yaml.Node) bool {
-	switch node.ShortTag() {
-	case "!!bool", "!!int", "!!float", "!!null":
+	if node.Style&quotedStyles != 0 || (node.Style&yaml.TaggedStyle != 0 && node.ShortTag() == "!!str") {
+		return true
+	}
+	if _, word := plainWords[node.Value]; word {
 		return false
 	}
+	_, number := githubNumber(node.Value)
 
-	return true
+	return !number
 }
 
 // asNumber is a scalar as GitHub converts it to compare it with another type. NaN equals nothing.
 func asNumber(node *yaml.Node) float64 {
-	if node == nil || node.ShortTag() == "!!null" {
+	if node == nil {
 		return 0
 	}
-	text := strings.TrimSpace(node.Value)
-	switch {
-	case node.ShortTag() == "!!bool":
-		if strings.EqualFold(text, "true") {
-			return 1
+	text := node.Value
+	if isText(node) {
+		if text = strings.TrimSpace(text); text == "" {
+			return 0
 		}
-
-		return 0
-	case text == "":
-		return 0
+	} else if number, word := plainWords[text]; word {
+		return number
 	}
-	if whole, err := strconv.ParseInt(text, 0, 64); err == nil {
-		return float64(whole)
+	if number, ok := githubNumber(text); ok {
+		return number
+	}
+
+	return math.NaN()
+}
+
+// decimalNumber is a number in decimal: a leading zero does not make it octal, and it takes no
+// underscore.
+var decimalNumber = regexp.MustCompile(`^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?$`)
+
+// githubNumber is the number a text is to GitHub. The second result is false when it is none.
+func githubNumber(text string) (float64, bool) {
+	for prefix, base := range map[string]int{"0x": 16, "0o": 8} {
+		if digits, ok := strings.CutPrefix(text, prefix); ok {
+			whole, err := strconv.ParseUint(digits, base, 64)
+
+			return float64(whole), err == nil
+		}
+	}
+	switch strings.ToLower(text) {
+	case ".inf", "+.inf":
+		return math.Inf(1), true
+	case "-.inf":
+		return math.Inf(-1), true
+	case ".nan":
+		return math.NaN(), true
+	}
+	if !decimalNumber.MatchString(text) {
+		return 0, false
 	}
 	decimal, err := strconv.ParseFloat(text, 64)
-	if err != nil {
-		return math.NaN()
-	}
 
-	return decimal
+	return decimal, err == nil
 }

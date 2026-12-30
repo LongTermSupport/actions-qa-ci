@@ -198,7 +198,7 @@ func asDeclared(value *yaml.Node, kind string) (*yaml.Node, bool) {
 	if text.ShortTag() == "!!null" {
 		text.Value = ""
 	}
-	text.Tag = "!!str"
+	text.Tag, text.Style = "!!str", yaml.DoubleQuotedStyle
 
 	return &text, true
 }
@@ -207,7 +207,7 @@ func asDeclared(value *yaml.Node, kind string) (*yaml.Node, bool) {
 var emptyInputs = map[string]yaml.Node{
 	"boolean": {Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"},
 	"number":  {Kind: yaml.ScalarNode, Tag: "!!int", Value: "0"},
-	"string":  {Kind: yaml.ScalarNode, Tag: "!!str", Value: ""},
+	"string":  {Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: ""},
 }
 
 // withInputs is a node with every value that is one known input, or a fromJSON over known inputs
