@@ -48,7 +48,8 @@ artefactRetention:
 again. A composite action is named by `path` alone; a file that `analyse.include` has judged is
 named the same way, wherever it is. The entries are listed with the defences by `actions-qa rules`
 and in the agent summary. A missing or generic reason is reported by
-`actionsqaci.unjustifiedException`, and an entry no step needs is a finding of this rule.
+`actionsqaci.unjustifiedException`, and an entry no step needs, or for a file no lane reads, is a
+finding of this rule. `job` is the job's id; a value that is not one makes the record invalid.
 
 ## Exceptions
 

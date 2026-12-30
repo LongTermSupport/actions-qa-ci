@@ -8,6 +8,9 @@
   the call passes or else the default, so a job that runs on arm64 that way is no longer reported
   ([issue 120](https://github.com/LongTermSupport/actions-qa-ci/issues/120)). An exception
   recorded for such a finding is now stale: remove it.
+- An `artefactRetention` entry for a file no lane reads is now a finding, and one whose `job` is
+  not a job id, or whose `path` cannot be written on a line of the agent summary, makes the record
+  invalid ([issue 118](https://github.com/LongTermSupport/actions-qa-ci/issues/118)).
 
 ## 0.7.0 — 2026-12-30
 
