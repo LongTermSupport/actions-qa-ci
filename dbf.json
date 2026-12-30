@@ -16,7 +16,7 @@
     },
     {
       "id": "artefact-retention-other-uploaders",
-      "description": "actionsqaci.artefactRetention judges actions/upload-artifact, its merge action and actions/upload-pages-artifact where a step writes them. An artefact uploaded by another action (the build record of docker/build-push-action, say), by a script, or through a reusable workflow or action of another repository is not judged; caches, packages, release assets and logs are not artefacts and are out of its scope."
+      "description": "actionsqaci.artefactRetention judges actions/upload-artifact, its merge action and actions/upload-pages-artifact where a step writes them. An artefact uploaded by another action (the build record of docker/build-push-action, say), by a script, or through a reusable workflow or action of another repository is not judged. A composite action kept outside .github/actions and the repository root is judged only when analyse.include names it (actionsqaci.lintCoverage reports it until it is included or declared unanalysed); caches, packages, release assets and logs are not artefacts and are out of its scope."
     },
     {
       "id": "action-files-not-linted",

@@ -11,6 +11,11 @@ setting), is more than 2 or than the record allows, or is not a number written i
 an expression. `actions/upload-pages-artifact` keeps its artefact for one day by default, so it is
 judged only where `retention-days` is written.
 
+A composite action kept outside `.github/actions` and the repository root is judged only when
+`analyse.include` names it. `actionsqaci.lintCoverage` reports such a file; declaring it under
+`analyse.unanalysed` ends that finding and leaves its uploads unjudged, so name it in
+`analyse.include` instead.
+
 ## Hazard
 
 With nothing said, GitHub keeps an artefact for the repository's setting, 90 days unless changed.
@@ -39,8 +44,10 @@ artefactRetention:
     reason: "The publishing job waits for a manual approval that can take up to two weeks"
 ```
 
-`days` is the most that job may ask for, so raising the step above it is a finding again. A
-composite action is named by `path` alone. A missing or generic reason is reported by
+`days` is the most that job may ask for, from 3 to 400, so raising the step above it is a finding
+again. A composite action is named by `path` alone; a file that `analyse.include` has judged is
+named the same way, wherever it is. The entries are listed with the defences by `actions-qa rules`
+and in the agent summary. A missing or generic reason is reported by
 `actionsqaci.unjustifiedException`, and an entry no step needs is a finding of this rule.
 
 ## Exceptions

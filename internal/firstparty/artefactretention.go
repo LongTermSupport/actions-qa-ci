@@ -69,7 +69,7 @@ func CheckArtefactRetention(known func(id string) bool) func(file string) ([]fin
 			if problem == "" {
 				continue
 			}
-			f, err := newFinding(ArtefactRetention, file, step.line, step.column, problem+"; "+retentionFix(file, step.job))
+			f, err := newFinding(ArtefactRetention, file, step.line, step.column, problem+"; "+retentionFix(file, step))
 			if err != nil {
 				return nil, err
 			}
@@ -105,14 +105,22 @@ func retentionProblem(step uploadStep, allowance record.RetentionEntry, recorded
 	return ""
 }
 
-// retentionFix says how to mend a step, and how to keep its artefact longer.
-func retentionFix(file, job string) string {
+// retentionFix says how to mend a step, and how to keep its artefact longer where the record
+// can allow what it asks.
+func retentionFix(file string, step uploadStep) string {
+	fix := "add retention-days: 1 (or 2) under the step's with:"
+	if step.written {
+		fix = "set retention-days: 1 (or 2)"
+	}
+	if step.readable && step.days > record.MaxRetentionDays {
+		return fmt.Sprintf("%s; an artefactRetention entry in %s allows at most %d days", fix, record.Path, record.MaxRetentionDays)
+	}
 	of := "path: " + filepath.ToSlash(file)
-	if job != "" {
-		of += ", job: " + job
+	if step.job != "" {
+		of += ", job: " + step.job
 	}
 
-	return fmt.Sprintf("add retention-days: 1 (or 2) under the step's with:. To keep it longer, write the number of days there and record why in %s under artefactRetention: an entry with %s, days: <that number> and reason: \"<why>\", as `actions-qa rule-doc %s` shows", record.Path, of, ArtefactRetention)
+	return fmt.Sprintf("%s. To keep it longer, write the number of days there and record why in %s under artefactRetention: an entry with %s, days: <that number> and reason: \"<why>\", as `actions-qa rule-doc %s` shows", fix, record.Path, of, ArtefactRetention)
 }
 
 // uploadSteps are the steps of a workflow or an action file that upload an artefact. A file that
@@ -206,6 +214,11 @@ func checkRetentionRecord(known func(id string) bool, recordFile string) ([]find
 			of = "job " + e.Job + " of " + e.Path
 		}
 		message := fmt.Sprintf("artefactRetention entry %d (%s) is not needed: no upload there asks for more than %d days; remove it", i+1, of, record.DefaultRetentionDays)
+		if slices.ContainsFunc(steps, func(s uploadStep) bool {
+			return s.job == e.Job && (!s.written && !s.shortByDefault || s.written && (!s.readable || s.days == 0))
+		}) {
+			message = fmt.Sprintf("artefactRetention entry %d (%s) is not used: the upload there does not write its days as a number from 1 up; write them on the step's retention-days (at most %d), or remove the entry", i+1, of, e.Days)
+		}
 		f, err := newFinding(ArtefactRetention, recordFile, max(e.Line, 1), 1, message)
 		if err != nil {
 			return nil, err
