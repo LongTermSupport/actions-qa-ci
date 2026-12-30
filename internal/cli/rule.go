@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
 	"github.com/LongTermSupport/actions-qa-ci/internal/output"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
@@ -58,6 +59,20 @@ func ruleHarness(env Env, args []string, stdout, stderr io.Writer) int {
 
 	if err := output.Write(stdout, format, found); err != nil {
 		return fault(stderr, fmt.Errorf("cannot write output: %w", err))
+	}
+	if rule.ID == firstparty.VersionPin && path == record.Path {
+		known := func(id string) bool {
+			_, ok := env.Registry.Lookup(id)
+
+			return ok
+		}
+		rec, err := record.Load(path, known)
+		if err != nil {
+			return fault(stderr, err)
+		}
+		if err := noteUncompared(rec, env.Version, stderr); err != nil {
+			return fault(stderr, fmt.Errorf("cannot write output: %w", err))
+		}
 	}
 	if hasUnexcepted(found) {
 		return ExitFindings

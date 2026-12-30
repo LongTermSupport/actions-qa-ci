@@ -8,7 +8,8 @@
   release that runs, or that is a finding
   ([issue 110](https://github.com/LongTermSupport/actions-qa-ci/issues/110)). A whole number
   such as `version: 1` is not compared. A build with no release version says on standard error
-  that it did not compare.
+  that it did not compare. **Upgrading turns a stale pin red:** a record that still names an
+  earlier `X.Y.Z` is a finding until it names the release that runs, or says `version: 1`.
 - `actionsqaci.artefactRetention`: a step that uploads a build artefact says it is kept for one
   or two days, or the project record says why longer
   ([issue 113](https://github.com/LongTermSupport/actions-qa-ci/issues/113)). **Upgrading brings
