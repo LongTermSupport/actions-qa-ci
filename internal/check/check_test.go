@@ -183,7 +183,7 @@ func TestAFailedLaneStopsAloneAndTheOthersFindingsComeWithTheFailure(t *testing.
 	}
 }
 
-func TestRunReturnsNoFindingsWhenALaterLaneFailsAfterAnEarlierOneFound(t *testing.T) {
+func TestRunKeepsWhatAnEarlierLaneFoundBesideALaterFailure(t *testing.T) {
 	var ran []string
 	lanes := []check.Lane{
 		recording("finds", suffix(".yml"), &ran),
@@ -194,8 +194,9 @@ func TestRunReturnsNoFindingsWhenALaterLaneFailsAfterAnEarlierOneFound(t *testin
 
 	got, err := check.Run(lanes, []string{"a.yml"})
 
-	if err == nil || got != nil {
-		t.Errorf("findings = %v, error = %v; what an earlier lane found must not be returned beside a failure", got, err)
+	var incomplete *check.Incomplete
+	if !errors.As(err, &incomplete) || len(got) != 1 {
+		t.Errorf("findings = %v, error = %v; want the earlier finding beside an incomplete run", got, err)
 	}
 }
 
