@@ -266,13 +266,51 @@ func TestTheCheckRunsWhenThereIsNoRecord(t *testing.T) {
 	}
 }
 
-func TestAFileOverTheLimitIsNotExaminedAndItsSizeIsTheReason(t *testing.T) {
-	big := shapedWorkflow + "# " + strings.Repeat("x", 1<<20) + "\n"
+// padded is a text followed by a comment of the given number of MiB.
+func padded(text string, mib int) string {
+	return text + "# " + strings.Repeat("x", mib<<20) + "\n"
+}
 
-	got, err := covered(t, map[string]string{"big.yml": big}, "big.yml")
+// A lock file of a few MiB is ordinary, so a file over 1 MiB is read and judged by its shape.
+func TestALargeFileIsStillExamined(t *testing.T) {
+	got, err := covered(t, map[string]string{"big.yml": padded(shapedWorkflow, 1)}, "big.yml")
+	if err != nil || len(got) != 1 || got[0].Path != "big.yml" {
+		t.Errorf("findings %+v, error %v; want one for the workflow-shaped file", got, err)
+	}
 
+	got, err = covered(t, map[string]string{"lock.yaml": padded("packages: {}\n", 2)}, "lock.yaml")
 	if err != nil || len(got) != 0 {
-		t.Errorf("findings %+v, error %v; a file over 1 MiB is not examined", got, err)
+		t.Errorf("findings %+v, error %v; a large file of another shape is clean", got, err)
+	}
+}
+
+func TestAFileTooLargeToExamineIsNoVerdictUnlessDeclared(t *testing.T) {
+	huge := padded(shapedWorkflow, 16)
+
+	got, err := covered(t, map[string]string{"huge.yml": huge}, "huge.yml")
+	if !errors.Is(err, check.ErrNotAnalysable) {
+		t.Errorf("findings %+v, error %v; want no verdict", got, err)
+	}
+
+	got, err = covered(t, map[string]string{"huge.yml": huge, recordPath: unanalysedRecord("huge.yml")}, "huge.yml")
+	if err != nil || len(got) != 0 {
+		t.Errorf("findings %+v, error %v; a declared file needs no reading", got, err)
+	}
+}
+
+func TestAFileThatCannotBeOpenedIsNoVerdict(t *testing.T) {
+	inTree(t, map[string]string{"locked.yml": shapedWorkflow})
+	gitindextest.Write(t, ".", gitindextest.Files("locked.yml")...)
+	if err := os.Chmod("locked.yml", 0); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile("locked.yml"); err == nil {
+		t.Skipf("this user reads a file with no permissions (%d bytes)", len(data))
+	}
+
+	got, err := firstparty.CheckLintCoverage(everythingIsKnown)(recordPath)
+	if !errors.Is(err, check.ErrNotAnalysable) {
+		t.Errorf("findings %+v, error %v; want no verdict", got, err)
 	}
 }
 
