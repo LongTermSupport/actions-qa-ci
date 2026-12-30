@@ -328,6 +328,7 @@ func TestPushConcurrencyRequiresAGroupThatCollapsesRunsOnMain(t *testing.T) {
 		"every job has a group":              {"on: push\njobs:\n  a:\n    concurrency: a-${{ github.ref }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n", 0, ""},
 		"per run on push, per PR on PR":      {"on: [push, pull_request]\nconcurrency:\n  group: " + prGroup + "\n  cancel-in-progress: " + prCancel + "\n" + oneJob, 0, ""},
 		"per-run fallback, spaced":           {"on: push\nconcurrency:\n  group: ci-${{github.event_name=='pull_request'&&github.ref||github.run_id}}\n  cancel-in-progress: ${{ github.event_name   ==   'pull_request' }}\n" + oneJob, 0, ""},
+		"a context in another case":          {"on: push\nconcurrency: ci-${{ GitHub.RUN_ID }}\n" + oneJob, 1, "github.run_id"},
 		"per-run fallback, cancel true":      {"on: push\nconcurrency:\n  group: " + prGroup + "\n  cancel-in-progress: true\n" + oneJob, 1, "github.run_id"},
 		"per-run fallback, no cancel":        {"on: push\nconcurrency:\n  group: " + prGroup + "\n" + oneJob, 1, "github.run_id"},
 		"per-run fallback as a string":       {"on: push\nconcurrency: " + prGroup + "\n" + oneJob, 1, "github.run_id"},
