@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- The action passes every line of its `args` input to `actions-qa`. Before, only the first line was
+  read, so a flag or a file on a later line was silently left out; such a step may newly fail, or
+  check less than before.
 - `actionsqaci.docsOnlyPush`, and `actionsqaci.scopedRun` where it judges whether a job skips
   documentation, no longer read a negated group as the
   comparison inside it: `!(scope != 'docs')` runs for documentation and is now reported. A negated
