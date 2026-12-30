@@ -13,18 +13,11 @@
   `forbidden-uses` and `insecure-url-scheme` have an identifier and a page but are not run yet, and
   the pedantic and auditor audits show only in `rule`; `dbf.json` declares both. SARIF output names
   zizmor as an extension. Expect new findings from `check` in workflows that were clean before.
-  A hazard both tools report has one owner where the owner reports everything the other would:
-  actionlint's `credentials` kind is dropped, so `actionsqaci.zizmor.hardcoded-container-credentials`
-  is the only identifier a finding of it carries, and `rules` states what the owner absorbs.
-  actionlint's "potentially untrusted" `expression` messages are kept, because zizmor's regular
-  persona does not report a `fromJSON` of an untrusted input; `dbf.json` declares the overlap.
 
 ### Changed
 
 - `shellcheck` moves from v0.11.0 to v0.12.0.
 - `zizmor` moves from 1.32.0 to 1.33.1.
-- The rule `actionsqaci.actionlint.credentials` is gone. A project record that names it is now
-  invalid; name `actionsqaci.zizmor.hardcoded-container-credentials` instead.
 - The composite action no longer adds `actions-qa` to `PATH` for the calling job's later steps; it
   runs the program it installed by its full path. A step that called `actions-qa` after the action
   has to install it with the release's `install.sh`.
