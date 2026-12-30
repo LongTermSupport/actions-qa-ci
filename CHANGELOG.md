@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.requiredChecks` no longer passes a required check whose workflow's `pull_request`
+  trigger does not start for every pull request to the branch (a `branches`, `branches-ignore`,
+  `paths`, `paths-ignore` or `types` filter). Such a repository can newly fail. A default branch
+  other than `main` or `master` has to be named in the record's entry.
+
 ## 0.7.5 — 2026-12-30
 
 ### Fixed
