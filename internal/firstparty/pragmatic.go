@@ -881,9 +881,10 @@ func perRunOf(concurrency *yaml.Node, group string) string {
 	return perRun(compact)
 }
 
-// perRun names the per-run context a group is built from, or is empty.
+// perRun names the per-run context a group is built from, or is empty. GitHub reads a context
+// name without regard to case.
 func perRun(group string) string {
-	compact := strings.Join(strings.Fields(group), "")
+	compact := strings.ToLower(strings.Join(strings.Fields(group), ""))
 	for _, context := range perRunContexts {
 		if strings.Contains(compact, context) {
 			return context
