@@ -23,6 +23,7 @@ func TestInlineSuppressionReadsTheScriptAShellGets(t *testing.T) {
 		"a folded line":       {"      - run: >\n          # shellcheck disable=SC2115\n", []int{7}},
 		"quoted, plain":       {"      - run: \"# shellcheck disable=SC2115\"\n", []int{6}},
 		"through an alias":    {"      - env:\n          S: &s \"\\x23 shellcheck disable=SC2115\"\n        run: *s\n", []int{7}},
+		"the key an alias":    {"      - env:\n          K: &k run\n        *k : \"\\x23 shellcheck disable=SC2115\"\n", []int{8}},
 		"not a script":        {"      - name: \"\\x23 shellcheck disable=SC2115\"\n        run: make\n", nil},
 		"no directive at all": {"      - run: \"echo \\x23 shellcheck\"\n", nil},
 	}

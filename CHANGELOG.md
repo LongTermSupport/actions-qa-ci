@@ -7,6 +7,7 @@
 - `actionsqaci.requiredChecks` no longer passes a `branches` filter that leaves `main` out only
   because a pattern also admits `master` (every branch, then `!main`). For an entry naming no
   branch, `master` now counts only when the filter names it; such a repository can newly fail.
+- `actionsqaci.inlineSuppression` also judges a `run` key written as a YAML alias.
 
 ## 0.7.6 — 2026-12-30
 
