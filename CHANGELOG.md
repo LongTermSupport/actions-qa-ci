@@ -12,7 +12,8 @@
   pull request.
 - `scope` reads the names `git diff --name-only` writes in quotes (a byte outside ASCII, a quote),
   so a change to such a judge path is a full run. A line that opens a quote and is not a quoted
-  name is an error.
+  name is an error. A documentation file with a quoted name is now recognised, so a change of it
+  alone is `scope=docs`.
 
 ## 0.7.5 — 2026-12-30
 
