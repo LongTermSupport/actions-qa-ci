@@ -19,6 +19,10 @@
   audits the regular persona leaves out are reported by `check` where the project record's
   `calibrations.enable` names them, and `actions-qa rules` shows each such audit with an
   `enabled:` line.
+- `actionsqaci.eventConcurrencyKey`: a workflow that a push to a branch and a `pull_request` both
+  start, and that can cancel a run in progress, gives the two one concurrency group for a branch
+  ([issue 98](https://github.com/LongTermSupport/actions-qa-ci/issues/98)). Expect new findings
+  where the group uses `github.ref`; write `github.head_ref || github.ref_name`.
 
 ### Changed
 
@@ -32,6 +36,10 @@
 
 - `actionsqaci.actionlint.action` and `actionsqaci.actionlint.workflow-call` no longer report
   GitHub's self-repository form, `uses: $/path`, as a reference without a version.
+- `actionsqaci.actionlint.expression` no longer reports `job.workflow_ref`, `job.workflow_sha`,
+  `job.workflow_repository` or `job.workflow_file_path`, which GitHub documents
+  ([issue 45](https://github.com/LongTermSupport/actions-qa-ci/issues/45)). An exception recorded
+  for such a finding is now stale: remove it.
 
 - **`actionsqaci.docsOnlyPush` judges the scope gate on `pull_request` too**
   ([issue 71](https://github.com/LongTermSupport/actions-qa-ci/issues/71)): a workflow with a scope
