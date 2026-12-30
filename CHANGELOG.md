@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- `actionsqaci.pushConcurrency` reads a context name in any case, as GitHub does, so a group built
+  from `github.RUN_ID` is now reported.
 - `actionsqaci.lintCoverage` reads a tracked YAML file up to 16 MiB (was 1 MiB), so a larger
   workflow-shaped file is now reported. A file over that, or one that cannot be opened, is now no
   verdict (exit 4) where it passed, unless `analyse.unanalysed` names it.
