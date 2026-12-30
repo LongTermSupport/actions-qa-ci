@@ -13,7 +13,8 @@ spaces around the colon:
 
 One finding is reported for each such comment, at the comment. The check reads the text of the
 file, not its meaning, so the same words inside a string or an `echo` are refused too: write
-them some other way.
+them some other way. A ShellCheck directive is also looked for in each `run:` value as YAML
+decodes it, so one made by an escape or a folded line is found, and reported at the value.
 
 ## Hazard
 
