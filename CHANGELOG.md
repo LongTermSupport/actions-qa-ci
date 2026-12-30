@@ -6,6 +6,8 @@
 
 - `actionsqaci.arm64Runner` converts a string compared with a number as a GitHub expression does:
   `'Infinity'` is infinity and `'.inf'` is no number. A job may newly be reported, or newly pass.
+- It reads `0x` and `0o` numbers in 32 bits with a sign, and a decimal too large to hold as
+  infinity, as GitHub does. A job may newly be reported, or newly pass.
 
 ## 0.7.3 — 2026-12-30
 
