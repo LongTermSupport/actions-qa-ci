@@ -35,7 +35,8 @@
 - `actionsqaci.actionlint.expression` no longer reports `job.workflow_ref`, `job.workflow_sha`,
   `job.workflow_repository` or `job.workflow_file_path`, which GitHub documents
   ([issue 45](https://github.com/LongTermSupport/actions-qa-ci/issues/45)). An exception recorded
-  for such a finding is now stale: remove it.
+  for such a finding is now stale: remove it. Each is typed as a string, so a property read from
+  one is reported ([issue 102](https://github.com/LongTermSupport/actions-qa-ci/issues/102)).
 
 - **`actionsqaci.docsOnlyPush` judges the scope gate on `pull_request` too**
   ([issue 71](https://github.com/LongTermSupport/actions-qa-ci/issues/71)): a workflow with a scope
