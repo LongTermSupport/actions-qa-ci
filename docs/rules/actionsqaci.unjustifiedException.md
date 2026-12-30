@@ -27,8 +27,9 @@ Every entry of `analyse.unanalysed` (see `actionsqaci.lintCoverage`) states a `h
 of the analysis, which is a suppression as much as an exception is. It has no `decision`.
 
 Every entry of `docsOnly.inputs` and `docsOnly.exempt` (see `actionsqaci.docsOnlyPush`), and of
-`fullRun.indivisible` (see `actionsqaci.scopedRun`), states a `reason`, held to the standard of a
-`hazard`: each narrows what a check holds a workflow to.
+`fullRun.indivisible` (see `actionsqaci.scopedRun`) and of `artefactRetention` (see
+`actionsqaci.artefactRetention`), states a `reason`, held to the standard of a `hazard`: each
+narrows what a check holds a workflow to.
 
 The check cannot tell whether a sentence is true. It refuses the sentences that could be written
 without knowing anything, so that a reviewer is left with something to judge. An exception that

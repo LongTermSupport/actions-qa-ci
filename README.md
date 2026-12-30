@@ -231,6 +231,9 @@ names is linted by actionlint and guarded against inline suppression as a workfl
 guarded as an action when it is named `action.yml` or `action.yaml`. A pattern that names no
 such file is an `actionsqaci.lintCoverage` finding.
 
+`actionsqaci.artefactRetention` wants `retention-days: 1` or `2` on each step that uploads a
+build artefact; the record's `artefactRetention` section says why a job keeps one longer.
+
 Six checks on every workflow hold what starts it, and how often, to a pragmatic CI:
 `actionsqaci.docsOnlyPush` (a push of documentation alone runs nothing: a path filter starts no
 run, or, where the jobs are required checks, a first job running `actions-qa scope` lets every
