@@ -163,7 +163,8 @@ exception: it finds the root itself.
 - **`rules` shows the narrowing.** It reads the project record in the working directory, which is
   the repository root (run below it, with a record above, it says on standard error that it did
   not look), and refuses an invalid one with exit 2. Beside a defence the record turns off
-  everywhere, the text format adds a `    narrowed: …` line and `rules --json` adds a `narrowedBy`
+  everywhere, and beside `actionsqaci.artefactRetention` for each artefact the record lets a job
+  keep longer, the text format adds a `    narrowed: …` line and `rules --json` adds a `narrowedBy`
   array to that entry; an entry without one has no such key, so a consumer that reads entries as
   string maps breaks only when a record narrows something.
 - **`rules --write-agent-summary <file>`** (or `=<file>`) puts the same list, narrowings

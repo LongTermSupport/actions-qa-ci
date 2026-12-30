@@ -18,7 +18,7 @@ type Entry struct {
 	Summary  string `json:"summary"`
 	Upstream string `json:"upstream"`
 	DocPath  string `json:"docPath"`
-	// NarrowedBy says how the project record turns the defence off, which is a narrowing of the
+	// NarrowedBy says how the project record turns the defence off or widens its limit, which is a narrowing of the
 	// method's standard and has to be visible wherever the defences are listed.
 	NarrowedBy []string `json:"narrowedBy,omitempty"`
 }

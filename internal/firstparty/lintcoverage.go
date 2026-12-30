@@ -142,9 +142,9 @@ func uncoveredFinding(file string, kind shape, line int) (finding.Finding, error
 	var message string
 	switch kind {
 	case shapeWorkflow:
-		message = fmt.Sprintf("%s is workflow-shaped (a top-level on and jobs) but no lane analyses it, so nothing in it is checked: declare it under analyse.unanalysed in the project record with the hazard and scope that make that acceptable, or move it to .github/workflows", file)
+		message = fmt.Sprintf("%s is workflow-shaped (a top-level on and jobs) but no lane analyses it, so nothing in it is checked: name it under analyse.include in the project record to have it checked, or move it to .github/workflows. Declaring it under analyse.unanalysed, with a hazard and scope, leaves it unchecked", file)
 	default:
-		message = fmt.Sprintf("%s is action-shaped (an action.yml with a top-level runs) but no lane analyses it, so nothing in it is checked: declare it under analyse.unanalysed in the project record with the hazard and scope that make that acceptable, or move it under .github/actions", file)
+		message = fmt.Sprintf("%s is action-shaped (an action.yml with a top-level runs) but no lane analyses it, so nothing in it is checked: name it under analyse.include in the project record to have it checked, or move it under .github/actions. Declaring it under analyse.unanalysed, with a hazard and scope, leaves it unchecked", file)
 	}
 
 	return newFinding(LintCoverage, file, line, 1, message)

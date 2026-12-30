@@ -11,6 +11,11 @@ setting), is more than 2 or than the record allows, or is not a number written i
 an expression. `actions/upload-pages-artifact` keeps its artefact for one day by default, so it is
 judged only where `retention-days` is written.
 
+A composite action kept outside `.github/actions` and the repository root is judged only when
+`analyse.include` names it. `actionsqaci.lintCoverage` reports such a file; declaring it under
+`analyse.unanalysed` ends that finding and leaves its uploads unjudged, so name it in
+`analyse.include` instead.
+
 ## Hazard
 
 With nothing said, GitHub keeps an artefact for the repository's setting, 90 days unless changed.
