@@ -2,8 +2,8 @@ package firstparty
 
 import (
 	"encoding/json"
+	"math"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -107,17 +107,6 @@ func boolean(value bool) expressionValue {
 	return expressionValue{text: "false"}
 }
 
-// isZero says whether a YAML number is zero, in any of the ways one is written. The second result
-// is false for a number this check cannot read.
-func isZero(text string) (bool, bool) {
-	if whole, err := strconv.ParseInt(text, 0, 64); err == nil {
-		return whole == 0, true
-	}
-	decimal, err := strconv.ParseFloat(text, 64)
-
-	return err == nil && decimal == 0, err == nil
-}
-
 // operand is the value of one input, string or boolean.
 func operand(token string, values map[string]*yaml.Node) (expressionValue, bool) {
 	switch {
@@ -138,9 +127,9 @@ func operand(token string, values map[string]*yaml.Node) (expressionValue, bool)
 		case "!!null":
 			return expressionValue{}, true
 		case "!!int", "!!float":
-			zero, known := isZero(value.Value)
+			number, known := githubNumber(value.Value)
 
-			return expressionValue{text: value.Value, truthy: !zero}, known
+			return expressionValue{text: value.Value, truthy: number != 0 && !math.IsNaN(number)}, known
 		}
 
 		return expressionValue{text: value.Value, truthy: value.Value != ""}, true

@@ -547,10 +547,18 @@ func unsettle(combination leg, include *yaml.Node, original []string) {
 		if !present || value == nil || isOriginal(original, key) {
 			continue
 		}
-		if value = resolve(value); value.Kind != yaml.ScalarNode || given.Kind != yaml.ScalarNode || value.Value != given.Value {
+		if !identical(value, given) {
 			combination[combination.name(key)] = nil
 		}
 	}
+}
+
+// identical says whether two values are written alike: the same text, or the same items or
+// entries in the same order.
+func identical(a, b *yaml.Node) bool {
+	a, b = resolve(a), resolve(b)
+
+	return a.Kind == b.Kind && (a.Kind != yaml.ScalarNode || a.Value == b.Value) && slices.EqualFunc(a.Content, b.Content, identical)
 }
 
 // contradicts says whether an include entry certainly does not apply where a leg's original
@@ -559,7 +567,37 @@ func contradicts(own leg, include *yaml.Node, original []string) bool {
 	for i := 0; i+1 < len(include.Content); i += 2 {
 		key := include.Content[i].Value
 		value, present := own.get(key)
-		if present && value != nil && isOriginal(original, key) && filterMatch(value, include.Content[i+1]) == differs {
+		if present && value != nil && isOriginal(original, key) && clashes(value, include.Content[i+1]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// clashes says whether a value known only in part differs from a filter at a leaf it does hold.
+// What it lacks may be there in the combination it joined, so that settles nothing.
+func clashes(partial, filter *yaml.Node) bool {
+	partial, filter = resolve(partial), resolve(filter)
+	if partial.Kind == yaml.ScalarNode && unread(partial) {
+		return false
+	}
+	switch {
+	case filter.Kind == yaml.ScalarNode:
+		return filterMatch(partial, filter) == differs
+	case filter.Kind != partial.Kind:
+		return true
+	case filter.Kind == yaml.MappingNode:
+		for i := 0; i+1 < len(filter.Content); i += 2 {
+			if held := field(partial, filter.Content[i].Value); held != nil && clashes(held, filter.Content[i+1]) {
+				return true
+			}
+		}
+
+		return false
+	}
+	for i := range min(len(filter.Content), len(partial.Content)) {
+		if clashes(partial.Content[i], filter.Content[i]) {
 			return true
 		}
 	}
