@@ -104,6 +104,11 @@ func workingRoot() (string, error) {
 // file is opened without blocking and without following a link, and judged by what was opened,
 // so a pipe or a link in its place is reported and never read.
 func readTemplateFile(root, name string) ([]byte, string, error) {
+	return readUpTo(root, name, maxTemplateSize)
+}
+
+// readUpTo is readTemplateFile with a limit of its own.
+func readUpTo(root, name string, limit int) ([]byte, string, error) {
 	// The last component is not followed (below); a link in a directory of the path may be, but
 	// only to somewhere inside the repository.
 	directory, err := filepath.EvalSymlinks(filepath.Dir(filepath.FromSlash(name)))
@@ -136,12 +141,12 @@ func readTemplateFile(root, name string) ([]byte, string, error) {
 		return nil, "is not a regular file", nil
 	}
 
-	data, err := io.ReadAll(io.LimitReader(file, maxTemplateSize+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("cannot read %s: %w", name, err)
 	}
-	if len(data) > maxTemplateSize {
-		return nil, fmt.Sprintf("is larger than %d bytes and cannot be compared", maxTemplateSize), nil
+	if len(data) > limit {
+		return nil, fmt.Sprintf("is larger than %d bytes and cannot be compared", limit), nil
 	}
 
 	return data, "", nil

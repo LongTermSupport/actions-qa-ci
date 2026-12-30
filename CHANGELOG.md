@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `actionsqaci.lintCoverage` reads a tracked YAML file up to 16 MiB (was 1 MiB), so a larger
+  workflow-shaped file is now reported. A file over that, or one that cannot be opened, is now no
+  verdict (exit 4) where it passed, unless `analyse.unanalysed` names it.
 - `actionsqaci.armProtection` (under `--online`) now judges a matrix job with no name, or a name
   without an expression, by the check names GitHub gives it. Before, it skipped the first and
   read the second without its values, so a job may newly be reported, or newly pass.
