@@ -19,8 +19,8 @@
       "description": "The zizmor lane runs offline and at zizmor's regular persona. Its online audits (impostor-commit, known-vulnerable-actions, ref-confusion, ref-version-mismatch, stale-action-refs), forbidden-uses, which needs a policy, and insecure-url-scheme, which reads only a pre-commit configuration that is not collected, have an identifier and a page but are not run, and the run does not yet list them as skipped by name. The pedantic and auditor audits are shown by the rule harness (`rule`) but not by `check`, until the project record can enable them."
     },
     {
-      "id": "zizmor-concurrency-limits-reports-only-a-missing-group",
-      "description": "The pinned zizmor's concurrency-limits audit reports a workflow with no concurrency setting and not one whose cancel-in-progress is false or absent, which upstream's documentation also calls insufficient."
+      "id": "zizmor-concurrency-limits-passes-a-group-mapping",
+      "description": "The pinned zizmor's concurrency-limits audit reports a missing concurrency and one written as a bare string, and not the mapping form whose cancel-in-progress is false or absent, which upstream's documentation also calls insufficient."
     },
     {
       "id": "zizmor-duplicates-actionlint-hazards",
@@ -33,10 +33,6 @@
     {
       "id": "self-repository-call-inputs-not-checked",
       "description": "actionlint predates the uses: $/path form: the lane drops its false refusal of it, and the inputs, outputs and secrets of an action or reusable workflow called that way are not checked against its definition, as they are for ./path, nor is it checked that the action or workflow exists, or that the value carries no @ref, which GitHub refuses."
-    },
-    {
-      "id": "job-workflow-properties-not-type-checked",
-      "description": "actionlint predates job.workflow_ref, job.workflow_sha, job.workflow_repository and job.workflow_file_path: the lane drops its false refusal of them, and an expression that uses one is not type-checked against it."
     },
     {
       "id": "actionlint-runs-in-process",
