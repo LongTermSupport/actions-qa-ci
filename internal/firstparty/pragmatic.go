@@ -309,7 +309,11 @@ func runsGate(script string) bool {
 // of an || compares the answer with 'docs' for inequality, or with 'changed' or 'full' for
 // equality (or negates an equality with 'docs'), so no branch runs the job for documentation.
 func skipsDocs(condition, consult string) bool {
-	text := strings.ReplaceAll(strings.ReplaceAll(compact(condition), "(", ""), ")", "")
+	text := plainNegations(compact(condition), consult)
+	if altersGroup(text, consult) {
+		return false
+	}
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "(", ""), ")", "")
 	for _, branch := range strings.Split(text, "||") {
 		if !skipsOnBranch(branch, consult) {
 			return false
@@ -318,6 +322,88 @@ func skipsDocs(condition, consult string) bool {
 
 	return true
 }
+
+// plainNegations rewrites each negated comparison of the answer, grouped on its own, that
+// documentation fails into the comparison it stands for. Only one that stands alone as an operand
+// is rewritten: behind another ! or beside a comparison it means something else.
+func plainNegations(text, consult string) string {
+	for _, quote := range []string{"'", `"`} {
+		for negated, plain := range map[string]string{"=='docs'": "!='docs'", "!='full'": "=='full'", "!='changed'": "=='changed'"} {
+			negated = strings.ReplaceAll(negated, "'", quote)
+			plain = strings.ReplaceAll(plain, "'", quote)
+			text = replaceOperand(text, "!("+consult+negated+")", consult+plain)
+		}
+	}
+
+	return text
+}
+
+// replaceOperand replaces each occurrence of old that is a whole operand: bounded by the start or
+// end of the condition, the braces of an expression, && , || or a parenthesis.
+func replaceOperand(text, old, replacement string) string {
+	var out strings.Builder
+	for {
+		before, after, found := strings.Cut(text, old)
+		out.WriteString(before)
+		if !found {
+			return out.String()
+		}
+		written := out.String()
+		opens := written == "" || hasAnySuffix(written, "${{", "&&", "||", "(")
+		closes := after == "" || strings.HasPrefix(after, "&&") || strings.HasPrefix(after, "||") ||
+			strings.HasPrefix(after, ")") || strings.HasPrefix(after, "}}")
+		if opens && closes {
+			out.WriteString(replacement)
+		} else {
+			out.WriteString(old)
+		}
+		text = after
+	}
+}
+
+func hasAnySuffix(text string, suffixes ...string) bool {
+	return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(text, suffix) })
+}
+
+// altersGroup says whether a group holding the answer is negated or compared: what that skips is not
+// evaluated, so it is not taken to skip documentation. A function's parentheses are not a group.
+func altersGroup(text, consult string) bool {
+	for open, c := range text {
+		if c != '(' || functionName.MatchString(text[:open]) {
+			continue
+		}
+		end, depth := len(text), 0
+		for i, d := range text[open:] {
+			switch d {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			if depth == 0 {
+				end = open + i
+
+				break
+			}
+		}
+		if !strings.Contains(text[open:end], consult) {
+			continue
+		}
+		if hasAnySuffix(text[:open], "!", "=", "<", ">") {
+			return true
+		}
+		if end < len(text) && comparesAfter.MatchString(text[end+1:]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+var (
+	functionName  = regexp.MustCompile(`[A-Za-z0-9_]$`)
+	comparesAfter = regexp.MustCompile(`^(==|!=|<|>)`)
+)
 
 // skipsOnBranch says whether one operand of an || compares the answer so that documentation fails it.
 func skipsOnBranch(branch, consult string) bool {
