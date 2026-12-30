@@ -461,6 +461,9 @@ func matrixLegs(job *yaml.Node) legs {
 	}
 	complete := true
 	var standalone []leg
+	// unsure are the standalone legs of entries that may instead have joined a combination, where
+	// a later entry may overwrite them.
+	var unsure []leg
 	for _, include := range includes.Content {
 		include = resolve(include)
 		if include.Kind != yaml.MappingNode {
@@ -468,8 +471,19 @@ func matrixLegs(job *yaml.Node) legs {
 		}
 		added, certain := included(combinations, include, original)
 		complete = complete && certain
+		if added || !certain {
+			for _, own := range unsure {
+				if !contradicts(own, include, original) {
+					unsettle(own, include, original)
+				}
+			}
+		}
 		if !added {
-			standalone = append(standalone, ownLeg(include))
+			own := ownLeg(include)
+			standalone = append(standalone, own)
+			if !certain {
+				unsure = append(unsure, own)
+			}
 		}
 	}
 
@@ -483,14 +497,11 @@ func matrixLegs(job *yaml.Node) legs {
 // with a value that is not known, so where it went is not certain.
 func included(combinations []leg, include *yaml.Node, original []string) (bool, bool) {
 	added, certain := false, true
-	isOriginal := func(key string) bool {
-		return slices.ContainsFunc(original, func(name string) bool { return strings.EqualFold(name, key) })
-	}
 	for _, combination := range combinations {
 		fits := matches
 		for i := 0; i+1 < len(include.Content); i += 2 {
 			key := include.Content[i].Value
-			if !isOriginal(key) {
+			if !isOriginal(original, key) {
 				continue
 			}
 			value, present := combination.get(key)
@@ -504,12 +515,15 @@ func included(combinations []leg, include *yaml.Node, original []string) (bool, 
 			}
 		}
 		certain = certain && fits != doubtful
+		if fits == doubtful {
+			unsettle(combination, include, original)
+		}
 		if fits != matches {
 			continue
 		}
 		// An entry that fits adds the keys the matrix does not have; it changes no original one.
 		for i := 0; i+1 < len(include.Content); i += 2 {
-			if key := include.Content[i].Value; !isOriginal(key) {
+			if key := include.Content[i].Value; !isOriginal(original, key) {
 				combination[combination.name(key)] = include.Content[i+1]
 			}
 		}
@@ -517,6 +531,40 @@ func included(combinations []leg, include *yaml.Node, original []string) (bool, 
 	}
 
 	return added, certain
+}
+
+// isOriginal says whether a key is one of the matrix's own.
+func isOriginal(original []string, key string) bool {
+	return slices.ContainsFunc(original, func(name string) bool { return strings.EqualFold(name, key) })
+}
+
+// unsettle makes unknown each value of a leg that an include entry may overwrite: one of a key
+// the matrix does not have, which the entry would give another value.
+func unsettle(combination leg, include *yaml.Node, original []string) {
+	for i := 0; i+1 < len(include.Content); i += 2 {
+		key, given := include.Content[i].Value, resolve(include.Content[i+1])
+		value, present := combination.get(key)
+		if !present || value == nil || isOriginal(original, key) {
+			continue
+		}
+		if value = resolve(value); value.Kind != yaml.ScalarNode || given.Kind != yaml.ScalarNode || value.Value != given.Value {
+			combination[combination.name(key)] = nil
+		}
+	}
+}
+
+// contradicts says whether an include entry certainly does not apply where a leg's original
+// values hold.
+func contradicts(own leg, include *yaml.Node, original []string) bool {
+	for i := 0; i+1 < len(include.Content); i += 2 {
+		key := include.Content[i].Value
+		value, present := own.get(key)
+		if present && value != nil && isOriginal(original, key) && filterMatch(value, include.Content[i+1]) == differs {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ownLeg is the combination an include entry makes by itself.
@@ -571,19 +619,24 @@ const maybeExcluded = ""
 // it names). The second result is false when a value is not known. The third is true when the
 // entry may match, an unread expression deciding it.
 func excludeMatches(exclude *yaml.Node, combination leg) (bool, bool, bool) {
-	result := matches
+	result, known := matches, true
 	for i := 0; i+1 < len(exclude.Content); i += 2 {
 		value, present := combination.get(exclude.Content[i].Value)
 		switch {
 		case !present:
 			return false, true, false
 		case value == nil:
-			return false, false, false
+			known = false
+		default:
+			result = min(result, filterMatch(value, exclude.Content[i+1]))
 		}
-		result = min(result, filterMatch(value, exclude.Content[i+1]))
+	}
+	// A key that certainly differs settles it, whatever a key not read holds.
+	if result == differs {
+		return false, true, false
 	}
 
-	return result == matches, true, result == doubtful
+	return known && result == matches, known, known && result == doubtful
 }
 
 // unread says whether a value holds an expression, so that what it compares equal to is not

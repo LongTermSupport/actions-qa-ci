@@ -76,11 +76,22 @@ func looselyEqual(value, literal *yaml.Node) bool {
 	if value != nil && value.Kind != yaml.ScalarNode {
 		return false
 	}
-	if value != nil && value.ShortTag() == "!!str" && literal.ShortTag() == "!!str" {
+	if value != nil && isText(value) && isText(literal) {
 		return strings.EqualFold(value.Value, literal.Value)
 	}
 
 	return asNumber(value) == asNumber(literal)
+}
+
+// isText says whether GitHub reads a scalar as a string: anything but a boolean, a number or a
+// null, a date among them, which the YAML library tags apart.
+func isText(node *yaml.Node) bool {
+	switch node.ShortTag() {
+	case "!!bool", "!!int", "!!float", "!!null":
+		return false
+	}
+
+	return true
 }
 
 // asNumber is a scalar as GitHub converts it to compare it with another type. NaN equals nothing.

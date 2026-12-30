@@ -8,7 +8,11 @@
   `exclude` or `include` entry as GitHub does (part of a mapping or list, keys in any order,
   without regard to case, `1.2` equal to `1.20`). Before, it kept an arm64 combination that GitHub
   drops. Matrix names are read without regard to case, and a label that is still an expression is
-  no longer read as a runner.
+  no longer read as a runner. An `include` that an unread value may match is no longer taken as
+  unmatched, so what it would add or overwrite is treated as unknown.
+- **Some jobs now pass that 0.7.1 reported:** `matrix.Runner` reads the key `runner`; an `include`
+  naming part of a value, or in another case, joins the combination it matches; and an `exclude`
+  that certainly differs in one key no longer depends on another key that is not read.
 - `actionsqaci.arm64Runner` no longer reports a job because of a matrix `exclude` that a literal
   field already rules out, though another field beside it holds an expression.
 - Its finding says when a matrix `exclude`, not the runner, is why a job is not taken to run on
