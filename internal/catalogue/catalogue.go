@@ -85,6 +85,7 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Selects: func(path string) bool { return check.IsWorkflow(path) || check.IsActionFile(path) },
 			Run:     firstparty.CheckSingleDocument,
 			Covers:  check.Workflows | check.Actions,
+			Guard:   true,
 		},
 		{
 			// What starts a workflow, and how often: the trigger-hygiene checks.
