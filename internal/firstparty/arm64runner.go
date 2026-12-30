@@ -95,12 +95,34 @@ type legs struct {
 // lookup is the value a matrix reference takes in a leg, or nil when the leg has no such key or
 // field, or the value is not known.
 func (l leg) lookup(path []string) *yaml.Node {
-	value := l[path[0]]
-	for _, field := range path[1:] {
-		_, value = entry(value, field)
+	value := l[l.name(path[0])]
+	for _, name := range path[1:] {
+		value = field(value, name)
 	}
 
 	return resolve(value)
+}
+
+// name is the name a leg holds a matrix key under, which GitHub reads without regard to case, or
+// the key itself when the leg does not have it.
+func (l leg) name(key string) string {
+	if _, exact := l[key]; exact {
+		return key
+	}
+	for _, name := range slices.Sorted(maps.Keys(l)) {
+		if strings.EqualFold(name, key) {
+			return name
+		}
+	}
+
+	return key
+}
+
+// get is the value of a matrix key, and whether the leg has the key.
+func (l leg) get(key string) (*yaml.Node, bool) {
+	value, present := l[l.name(key)]
+
+	return value, present
 }
 
 // CheckArm64Runner is the check on one workflow that a push, a pull request or a merge queue
@@ -138,8 +160,7 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 				return nil, err
 			}
 		case runsCode(body):
-			counted, arm, readable := judgeJob(body)
-			judged = []calledJob{{counted: counted, arm: arm, readable: readable}}
+			judged = []calledJob{judgeJob(body)}
 		}
 		for _, one := range judged {
 			if one.counted {
@@ -157,6 +178,8 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 			switch {
 			case one.arm:
 				message += ". It does run on arm64, but its failure there is hidden: the job has continue-on-error, or no step of it beyond preparation (checkout, setup, cache, artifacts) runs code without continue-on-error, so it does not count"
+			case one.mayBeExcluded:
+				message += ". A matrix exclude compares an expression this check does not resolve and may drop its arm64 combination, so it is not taken to run there"
 			case !one.readable:
 				message += ". Its runner could not be read (an expression this check does not resolve), so it is not taken to be arm64"
 			}
@@ -174,26 +197,29 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 
 // judgeJob reads a job leg by leg. counted says some leg runs on arm64 and fails visibly; arm says
 // some leg runs on arm64 at all; readable is false when the runner of some leg could not be read,
-// or an include is an expression and so may add legs that are not read.
-func judgeJob(job *yaml.Node) (bool, bool, bool) {
+// or an include is an expression and so may add legs that are not read; mayBeExcluded says a leg
+// that would run on arm64 may be dropped by an exclude, and so is not taken to run.
+func judgeJob(job *yaml.Node) calledJob {
 	expanded := matrixLegs(job)
-	arm, readable := false, expanded.includesKnown
+	judged := calledJob{readable: expanded.includesKnown}
 	for _, l := range expanded.combinations {
 		onArm, ok := legOnArm(job, l)
+		judged.readable = judged.readable && ok
 		if _, maybe := l[maybeExcluded]; maybe && onArm {
-			onArm, ok = false, false
+			judged.mayBeExcluded = true
+
+			continue
 		}
-		readable = readable && ok
 		if !onArm {
 			continue
 		}
-		arm = true
+		judged.arm = true
 		if !mayFailUnseen(job, l, expanded.complete) {
-			return true, true, true
+			return calledJob{counted: true, arm: true, readable: true}
 		}
 	}
 
-	return false, arm, readable
+	return judged
 }
 
 // runsCode says whether a job has a step that runs a script or an action.
@@ -271,7 +297,7 @@ func continues(node *yaml.Node, l leg, complete bool) bool {
 	if path == nil {
 		return true
 	}
-	if _, present := l[path[0]]; !present && len(path) == 1 {
+	if _, present := l.get(path[0]); !present && len(path) == 1 {
 		return !complete
 	}
 	resolved := l.lookup(path)
@@ -353,11 +379,11 @@ func listLabels(items []*yaml.Node, l leg) ([]string, bool) {
 		switch {
 		case value == nil:
 			return nil, false
-		case value.Kind == yaml.ScalarNode:
+		case value.Kind == yaml.ScalarNode && !unread(value):
 			labels = append(labels, value.Value)
 		case value.Kind == yaml.SequenceNode:
 			for _, inner := range value.Content {
-				if inner = resolve(inner); inner.Kind != yaml.ScalarNode {
+				if inner = resolve(inner); inner.Kind != yaml.ScalarNode || unread(inner) {
 					return nil, false
 				}
 				labels = append(labels, inner.Value)
@@ -435,6 +461,9 @@ func matrixLegs(job *yaml.Node) legs {
 	}
 	complete := true
 	var standalone []leg
+	// unsure are the standalone legs of entries that may instead have joined a combination, where
+	// a later entry may overwrite them.
+	var unsure []leg
 	for _, include := range includes.Content {
 		include = resolve(include)
 		if include.Kind != yaml.MappingNode {
@@ -442,8 +471,19 @@ func matrixLegs(job *yaml.Node) legs {
 		}
 		added, certain := included(combinations, include, original)
 		complete = complete && certain
+		if added || !certain {
+			for _, own := range unsure {
+				if !contradicts(own, include, original) {
+					unsettle(own, include, original)
+				}
+			}
+		}
 		if !added {
-			standalone = append(standalone, ownLeg(include))
+			own := ownLeg(include)
+			standalone = append(standalone, own)
+			if !certain {
+				unsure = append(unsure, own)
+			}
 		}
 	}
 
@@ -458,30 +498,73 @@ func matrixLegs(job *yaml.Node) legs {
 func included(combinations []leg, include *yaml.Node, original []string) (bool, bool) {
 	added, certain := false, true
 	for _, combination := range combinations {
-		fits := true
+		fits := matches
 		for i := 0; i+1 < len(include.Content); i += 2 {
 			key := include.Content[i].Value
-			if !slices.Contains(original, key) {
+			if !isOriginal(original, key) {
 				continue
 			}
-			if combination[key] == nil {
-				certain = false
-			}
-			if combination[key] == nil || !sameNode(combination[key], include.Content[i+1]) {
-				fits = false
-
-				break
+			value, present := combination.get(key)
+			switch {
+			case !present:
+				fits = differs
+			case value == nil:
+				fits = min(fits, doubtful)
+			default:
+				fits = min(fits, filterMatch(value, include.Content[i+1]))
 			}
 		}
-		if !fits {
+		certain = certain && fits != doubtful
+		if fits == doubtful {
+			unsettle(combination, include, original)
+		}
+		if fits != matches {
 			continue
 		}
+		// An entry that fits adds the keys the matrix does not have; it changes no original one.
 		for i := 0; i+1 < len(include.Content); i += 2 {
-			combination[include.Content[i].Value] = include.Content[i+1]
+			if key := include.Content[i].Value; !isOriginal(original, key) {
+				combination[combination.name(key)] = include.Content[i+1]
+			}
 		}
 		added = true
 	}
+
 	return added, certain
+}
+
+// isOriginal says whether a key is one of the matrix's own.
+func isOriginal(original []string, key string) bool {
+	return slices.ContainsFunc(original, func(name string) bool { return strings.EqualFold(name, key) })
+}
+
+// unsettle makes unknown each value of a leg that an include entry may overwrite: one of a key
+// the matrix does not have, which the entry would give another value.
+func unsettle(combination leg, include *yaml.Node, original []string) {
+	for i := 0; i+1 < len(include.Content); i += 2 {
+		key, given := include.Content[i].Value, resolve(include.Content[i+1])
+		value, present := combination.get(key)
+		if !present || value == nil || isOriginal(original, key) {
+			continue
+		}
+		if value = resolve(value); value.Kind != yaml.ScalarNode || given.Kind != yaml.ScalarNode || value.Value != given.Value {
+			combination[combination.name(key)] = nil
+		}
+	}
+}
+
+// contradicts says whether an include entry certainly does not apply where a leg's original
+// values hold.
+func contradicts(own leg, include *yaml.Node, original []string) bool {
+	for i := 0; i+1 < len(include.Content); i += 2 {
+		key := include.Content[i].Value
+		value, present := own.get(key)
+		if present && value != nil && isOriginal(original, key) && filterMatch(value, include.Content[i+1]) == differs {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ownLeg is the combination an include entry makes by itself.
@@ -532,26 +615,28 @@ func excluded(combinations []leg, excludes *yaml.Node) ([]leg, bool) {
 // job is still judged, and is never taken to run on arm64.
 const maybeExcluded = ""
 
-// excludeMatches says whether an exclude entry matches a combination: every key it names has the
-// same value there. The second result is false when a value is not known. The third is true when
-// every key that can be compared agrees and another holds an unread expression on either side.
+// excludeMatches says whether an exclude entry matches a combination (filterMatch, over every key
+// it names). The second result is false when a value is not known. The third is true when the
+// entry may match, an unread expression deciding it.
 func excludeMatches(exclude *yaml.Node, combination leg) (bool, bool, bool) {
-	doubtful := false
+	result, known := matches, true
 	for i := 0; i+1 < len(exclude.Content); i += 2 {
-		value, present := combination[exclude.Content[i].Value]
+		value, present := combination.get(exclude.Content[i].Value)
 		switch {
 		case !present:
 			return false, true, false
 		case value == nil:
-			return false, false, false
-		case unread(value) || unread(exclude.Content[i+1]):
-			doubtful = true
-		case !sameNode(value, exclude.Content[i+1]):
-			return false, true, false
+			known = false
+		default:
+			result = min(result, filterMatch(value, exclude.Content[i+1]))
 		}
 	}
+	// A key that certainly differs settles it, whatever a key not read holds.
+	if result == differs {
+		return false, true, false
+	}
 
-	return !doubtful, true, doubtful
+	return known && result == matches, known, known && result == doubtful
 }
 
 // unread says whether a value holds an expression, so that what it compares equal to is not
@@ -563,23 +648,4 @@ func unread(node *yaml.Node) bool {
 	}
 
 	return slices.ContainsFunc(node.Content, unread)
-}
-
-// sameNode says whether two YAML values are equal: the same scalar text, or the same items or
-// entries in the same order.
-func sameNode(a, b *yaml.Node) bool {
-	a, b = resolve(a), resolve(b)
-	if a.Kind != b.Kind || len(a.Content) != len(b.Content) {
-		return false
-	}
-	if a.Kind == yaml.ScalarNode {
-		return a.Value == b.Value
-	}
-	for i := range a.Content {
-		if !sameNode(a.Content[i], b.Content[i]) {
-			return false
-		}
-	}
-
-	return true
 }

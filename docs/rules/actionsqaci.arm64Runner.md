@@ -40,7 +40,10 @@ A runner is arm64 when one of its labels, compared without regard to case, is:
   `macos-latest-xlarge`): Apple silicon. A `-large` or `-intel` label is Intel.
 
 The matrix is expanded as GitHub expands it, into combinations: every combination of the matrix's
-keys, less each combination an `exclude` entry matches in every key it names. Each `include`
+keys, less each combination an `exclude` entry matches in every key it names. An entry is
+compared as GitHub compares it, leaf by leaf with `==`: it may name part of a mapping or the first
+items of a list, in any order, two strings are equal whatever their case, and other types compare
+as numbers. Matrix names are read without regard to case. Each `include`
 entry is then matched against those original combinations alone: it is added to every one whose
 original values it leaves as they are (overwriting a value an earlier include added, if it names
 one), and becomes a combination of its own when it fits none. A later include is never added to a

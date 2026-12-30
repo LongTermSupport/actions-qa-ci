@@ -1,6 +1,7 @@
 package firstparty_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
@@ -45,5 +46,37 @@ func TestArm64RunnerDoesNotCountACombinationAnUnreadExcludeMayDrop(t *testing.T)
 		if len(got) != c.findings {
 			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
 		}
+	}
+}
+
+func TestArm64RunnerUnreadExcludeFollowUps(t *testing.T) {
+	const steps = "    steps:\n      - run: make test\n"
+	const matrixJob = "jobs:\n  test:\n    strategy:\n      matrix:\n        runner: [ubuntu-24.04, ubuntu-24.04-arm]\n"
+
+	// A literal field rules the exclude out, whatever the field beside it holds.
+	ruledOut := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: "on: push\n" + matrixJob +
+		"        target:\n          - os: linux\n            version: ${{ vars.VERSION }}\n" +
+		"        exclude:\n          - target:\n              os: windows\n              version: a\n" +
+		"    runs-on: ${{ matrix.runner }}\n" + steps})
+	if len(ruledOut) != 0 {
+		t.Errorf("an object value a literal field rules out: findings %v, want none", ruledOut)
+	}
+
+	// The finding says the exclude is the cause, not the runner.
+	blamed := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: "on: push\n" + matrixJob +
+		"        exclude:\n          - runner: ${{ vars.SKIP }}\n    runs-on: ${{ matrix.runner }}\n" + steps})
+	if len(blamed) != 1 || !strings.Contains(blamed[0].Message, "exclude") || strings.Contains(blamed[0].Message, "runner could not be read") {
+		t.Errorf("findings %v, want one that blames the exclude", blamed)
+	}
+
+	// An unread exclude on a call reaches through a nested call.
+	nested := runRule(t, firstparty.CheckArm64Runner, map[string]string{
+		workflow: "on: push\njobs:\n  call:\n    strategy:\n      matrix:\n        go: [a]\n        exclude:\n          - go: ${{ vars.SKIP }}\n" +
+			"    uses: ./.github/workflows/called.yml\n",
+		calledPath:                    "on:\n  workflow_call:\njobs:\n  inner:\n    uses: ./.github/workflows/inner.yml\n",
+		".github/workflows/inner.yml": "on:\n  workflow_call:\njobs:\n  test:\n    runs-on: ubuntu-24.04-arm\n" + steps,
+	})
+	if len(nested) != 1 || !strings.Contains(nested[0].Message, "exclude") {
+		t.Errorf("a nested call: findings %v, want one that blames the exclude", nested)
 	}
 }
