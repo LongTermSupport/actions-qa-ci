@@ -68,7 +68,7 @@
     },
     {
       "id": "arm64-runner-reusable-calls-not-judged",
-      "description": "actionsqaci.arm64Runner does not judge a call to a reusable workflow of another repository, because its runner is chosen there, which is not read; a called workflow that runs only on amd64 is not seen from its caller."
+      "description": "actionsqaci.arm64Runner does not judge a call written owner/repo/.github/workflows/name.yml@ref, even one that names this repository, because its runner is chosen there, which is not read; a called workflow that runs only on amd64 is not seen from its caller."
     },
     {
       "id": "arm64-runner-called-only-workflows-not-judged",

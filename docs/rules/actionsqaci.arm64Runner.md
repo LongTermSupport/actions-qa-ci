@@ -13,10 +13,11 @@ A workflow that only another workflow calls (`workflow_call` alone) is judged fr
 call it, by the path `./.github/workflows/<name>` or `$/.github/workflows/<name>`, through any
 chain of calls; a workflow with a `workflow_call` and another trigger is judged by itself. An
 `inputs.<name>` that is a whole value takes what the call passes, a value of the calling job's
-matrix among them, or else the input's default. Each called job that runs steps must run on arm64
+matrix among them, or else the input's default (false for a boolean with none). Input names are
+compared without regard to case. Each called job that runs steps must run on arm64
 in some combination of the calling job's matrix; one that does not is reported at the calling
-job's key, and an exception for it names the calling workflow and job. A call to a workflow of
-another repository is not judged.
+job's key, and an exception for it names the calling workflow and job. A call written
+`owner/repo/.github/workflows/<name>@ref` is not judged, even one that names this repository.
 
 A runner is arm64 when one of its labels, compared without regard to case, is:
 

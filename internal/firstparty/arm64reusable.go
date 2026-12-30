@@ -19,6 +19,9 @@ var inputReference = regexp.MustCompile(`^\$\{\{\s*inputs\.([A-Za-z_][A-Za-z0-9_
 
 // calledJob is one step-running job of a called workflow, judged over every way one call runs it.
 type calledJob struct {
+	// via names the jobs of called workflows the call passed through, so that two calls of one
+	// file are judged apart.
+	via          string
 	file, id     string
 	counted, arm bool
 	readable     bool
@@ -51,7 +54,7 @@ func calledJobs(job *yaml.Node, chain []string) ([]calledJob, error) {
 	var merged []calledJob
 	add := func(one calledJob) {
 		for i := range merged {
-			if merged[i].file == one.file && merged[i].id == one.id {
+			if merged[i].via == one.via && merged[i].file == one.file && merged[i].id == one.id {
 				merged[i].counted = merged[i].counted || one.counted
 				merged[i].arm = merged[i].arm || one.arm
 				merged[i].readable = merged[i].readable && one.readable
@@ -63,7 +66,12 @@ func calledJobs(job *yaml.Node, chain []string) ([]calledJob, error) {
 	}
 
 	expanded := matrixLegs(job)
-	for _, l := range expanded.combinations {
+	combinations := expanded.combinations
+	if len(combinations) == 0 && !expanded.includesKnown {
+		// The matrix is an include that is an expression: the call runs, with values not known.
+		combinations = []leg{{}}
+	}
+	for _, l := range combinations {
 		values := inputValues(call.config, job, l)
 		copies := map[*yaml.Node]*yaml.Node{}
 		for i := 0; i+1 < len(jobs.Content); i += 2 {
@@ -75,6 +83,7 @@ func calledJobs(job *yaml.Node, chain []string) ([]calledJob, error) {
 					return nil, err
 				}
 				for _, one := range inner {
+					one.via = jobs.Content[i].Value + "/" + one.via
 					add(one)
 				}
 			case runsCode(body):
@@ -108,21 +117,31 @@ func localWorkflow(job *yaml.Node) (string, bool) {
 }
 
 // inputValues are the inputs a called workflow declares, as one combination of the calling job's
-// matrix gives them: what the call passes, or else the default. An input whose value is an
-// expression that is not a matrix value of the call is left out, so what refers to it stays
-// unread.
+// matrix gives them: what the call passes, or else the default, which for a boolean with none is
+// false. An input whose value is an expression that is not a matrix value of the call is left
+// out, so what refers to it stays unread. Input names are compared without regard to case, and
+// the values are keyed in lower case.
 func inputValues(config, job *yaml.Node, l leg) map[string]*yaml.Node {
 	_, declared := entry(config, "inputs")
 	_, with := entry(job, "with")
+	passed := map[string]*yaml.Node{}
+	if with != nil && with.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(with.Content); i += 2 {
+			passed[strings.ToLower(with.Content[i].Value)] = resolve(with.Content[i+1])
+		}
+	}
 	values := map[string]*yaml.Node{}
 	if declared == nil || declared.Kind != yaml.MappingNode {
 		return values
 	}
 	for i := 0; i+1 < len(declared.Content); i += 2 {
-		name := declared.Content[i].Value
-		key, value := entry(with, name)
-		if key == nil {
+		name := strings.ToLower(declared.Content[i].Value)
+		value, given := passed[name]
+		if !given {
 			_, value = entry(declared.Content[i+1], "default")
+			if _, kind := entry(declared.Content[i+1], "type"); value == nil && kind != nil && kind.Value == "boolean" {
+				value = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"}
+			}
 		}
 		if value != nil && value.Kind == yaml.ScalarNode && strings.Contains(value.Value, "${{") {
 			reference := matrixPath(value.Value)
@@ -147,7 +166,7 @@ func withInputs(node *yaml.Node, values map[string]*yaml.Node, copies map[*yaml.
 	node = resolve(node)
 	if node.Kind == yaml.ScalarNode {
 		if reference := inputReference.FindStringSubmatch(strings.TrimSpace(node.Value)); reference != nil {
-			if value, known := values[reference[1]]; known {
+			if value, known := values[strings.ToLower(reference[1])]; known {
 				return value
 			}
 		}

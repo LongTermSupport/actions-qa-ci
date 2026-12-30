@@ -115,8 +115,8 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 		return nil, err
 	}
 	on := triggers(top)
-	// A workflow only another workflow calls takes its runner from the caller's inputs, which this
-	// check does not resolve; the workflow that calls it is judged where it runs its own jobs.
+	// A workflow only another workflow calls takes its runner from the caller's inputs, so it is
+	// judged from the workflows of this repository that call it (calledJobs), not by itself.
 	if len(on) == 0 {
 		return nil, nil
 	}
