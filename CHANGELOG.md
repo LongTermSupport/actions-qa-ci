@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.3 — 2026-12-30
+
 ### Fixed
 
 - `actionsqaci.arm64Runner` reads numbers in `exclude` and `include` comparisons as GitHub does:
