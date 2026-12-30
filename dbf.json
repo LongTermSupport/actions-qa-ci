@@ -28,7 +28,7 @@
     },
     {
       "id": "self-repository-call-inputs-not-checked",
-      "description": "actionlint predates the uses: $/path form: the lane drops its false refusal of it, and the inputs, outputs and secrets of an action or reusable workflow called that way are not checked against its definition, as they are for ./path."
+      "description": "actionlint predates the uses: $/path form: the lane drops its false refusal of it, and the inputs, outputs and secrets of an action or reusable workflow called that way are not checked against its definition, as they are for ./path, nor is it checked that the action or workflow exists, or that the value carries no @ref, which GitHub refuses."
     },
     {
       "id": "actionlint-runs-in-process",
