@@ -8,9 +8,9 @@ written as a bare string (`concurrency: g`), which cannot say `cancel-in-progres
 zizmor does not report the mapping form, with a `group`, whose `cancel-in-progress` is false or
 absent (`dbf.json`, `zizmor-concurrency-limits-passes-a-group-mapping`).
 
-zizmor reports this at the pedantic persona. The lane runs the regular persona, so this rule is
-shown only by its own harness until the project record's `enable` exists. The audit works
-offline.
+zizmor reports this at the pedantic persona. The lane runs the regular persona, so `actions-qa
+check` reports it only where the project record's `calibrations.enable` names this identifier; this
+rule's own harness always shows it. The audit works offline.
 
 ## Hazard
 

@@ -5,9 +5,10 @@
 A workflow does not use an action whose work the runner image already does with a tool it ships.
 zizmor keeps a list of such actions (for example the Rust toolchain installer, where `rustup` is
 already on the runner, or the release actions, where `gh release create` is) and flags each
-`uses:` that names one. This is a pedantic-persona audit: the lane's default run does not report
-it, and only the rule's own harness shows it until the project record enables it. It needs no
-network.
+`uses:` that names one. zizmor reports some of them, such as the release actions, at the regular
+persona, which `actions-qa check` runs. The others, such as the Rust toolchain installer, are
+pedantic findings: only the rule's own harness shows them, and `calibrations.enable` cannot add
+them, because the lane already runs the audit. It needs no network.
 
 ## Hazard
 

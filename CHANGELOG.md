@@ -11,10 +11,14 @@
   no honoured ignore comment and none of the caller's environment; a file it cannot parse is a
   fault, and a zizmor ended by a signal or the time limit is exit 4. The online audits,
   `forbidden-uses` and `insecure-url-scheme` have an identifier and a page but are not run yet, and
-  the pedantic and auditor audits show only in `rule`; `dbf.json` declares both. SARIF output names
+  the pedantic and auditor findings of an audit that already runs show only in `rule`; `dbf.json`
+  declares both. SARIF output names
   zizmor as an extension. Expect new findings from `check` in workflows that were clean before.
   A run in which the zizmor lane analyses a file names, on stderr, each audit it does not run and
-  why, so a clean result is not read as covering the network audits.
+  why, so a clean result is not read as covering the network audits. The pedantic and auditor
+  audits the regular persona leaves out are reported by `check` where the project record's
+  `calibrations.enable` names them, and `actions-qa rules` shows each such audit with an
+  `enabled:` line.
 - `actionsqaci.eventConcurrencyKey`: a workflow that a push to a branch and a `pull_request` both
   start, and that can cancel a run in progress, gives the two one concurrency group for a branch
   ([issue 98](https://github.com/LongTermSupport/actions-qa-ci/issues/98)). Expect new findings

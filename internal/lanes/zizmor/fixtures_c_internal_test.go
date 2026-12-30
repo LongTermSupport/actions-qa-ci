@@ -2,16 +2,19 @@ package zizmor
 
 const (
 	// Each of these is a full commit SHA with a version comment beside it.
-	rustToolchainPin = "dtolnay/rust-toolchain@086dfa4efe372cfb6b375460a56e26a62a873d2e # 1.93.1"
 	setupTrivyPin    = "aquasecurity/setup-trivy@3d3c42e5aac5ba805825da76410c181273ba90b1 # v0.2.0"
 	pypiPublishPin   = "pypa/gh-action-pypi-publish@3d3c42e5aac5ba805825da76410c181273ba90b1 # v1.12.0"
+	releaseActionPin = "ncipollo/release-action@3d3c42e5aac5ba805825da76410c181273ba90b1 # v1.20.0"
 )
 
 func init() {
 	addFixtures(map[string]pair{
 		"superfluous-actions": {
-			red:   workflowOf("", cleanSteps+"      - name: rust\n        uses: "+rustToolchainPin+"\n"),
-			green: workflowOf("", cleanSteps+"      - name: rust\n        run: rustup toolchain install 1.93.1\n"),
+			// The release actions are reported at the regular persona; others, such as the
+			// toolchain installer, only at the pedantic one.
+			red:       workflowOf("", cleanSteps+"      - name: release\n        uses: "+releaseActionPin+"\n"),
+			green:     workflowOf("", cleanSteps+"      - name: rust\n        run: rustup toolchain install 1.93.1\n"),
+			atDefault: true,
 		},
 		"typosquat-uses": {
 			red: workflowOf("", "      - name: checkout\n        uses: action/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.0\n"+
