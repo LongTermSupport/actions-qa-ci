@@ -70,6 +70,7 @@ func plain(text, what string, code bool) error {
 // is an error for the markers to be anything but one begin line and, after it, one end line.
 func locate(data []byte) (start, end int, found bool, err error) {
 	begins, ends := 0, 0
+	nearLine := 0 // the first line that is a marker but for the space around it
 	beginAt, endAt := -1, -1
 	for offset := 0; offset <= len(data); {
 		next := bytes.IndexByte(data[offset:], '\n')
@@ -91,6 +92,11 @@ func locate(data []byte) (start, end int, found bool, err error) {
 		case End:
 			ends++
 			endAt = lineEnd - carriage
+		default:
+			bare := strings.TrimSpace(strings.TrimPrefix(string(text), "\ufeff"))
+			if nearLine == 0 && (bare == Begin || bare == End) {
+				nearLine = bytes.Count(data[:offset], []byte("\n")) + 1
+			}
 		}
 
 		if next < 0 {
@@ -100,6 +106,8 @@ func locate(data []byte) (start, end int, found bool, err error) {
 	}
 
 	switch {
+	case begins == 0 && ends == 0 && nearLine != 0:
+		return 0, 0, false, fmt.Errorf("line %d is a marker of the generated region with space or a byte order mark around it; a marker stands alone, from the start of its line", nearLine)
 	case begins == 0 && ends == 0:
 		return 0, 0, false, nil
 	case begins != 1 || ends != 1:
