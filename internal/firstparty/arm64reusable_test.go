@@ -50,6 +50,23 @@ func TestArm64RunnerJudgesALocalCalledWorkflowFromItsCall(t *testing.T) {
 		"judged on its own triggers":   {map[string]string{workflow: caller(""), calledPath: "on: [workflow_call, workflow_dispatch]\n" + job(amd)}, 0, ""},
 		"no such file":                 {map[string]string{workflow: caller("")}, 0, ""},
 		"another repository":           {map[string]string{workflow: "on: push\njobs:\n  call:\n    uses: owner/repo/.github/workflows/called.yml@v1\n", calledPath: called(amd)}, 0, ""},
+		"an include that is an expression": {map[string]string{
+			workflow:   caller("    strategy:\n      matrix:\n        include: ${{ fromJSON(vars.LEGS) }}\n    with:\n      runner: ${{ matrix.runner }}\n"),
+			calledPath: withInput(""),
+		}, 1, "could not be read"},
+		"two calls inside a called one": {map[string]string{
+			workflow:   caller(""),
+			calledPath: "on: workflow_call\njobs:\n  arm:\n    uses: ./.github/workflows/second.yml\n    with:\n      runner: " + arm + "\n  amd:\n    uses: ./.github/workflows/second.yml\n    with:\n      runner: " + amd + "\n",
+			second:     withInput(""),
+		}, 1, "amd"},
+		"an input named in another case": {map[string]string{
+			workflow:   caller("    with:\n      Runner: " + arm + "\n"),
+			calledPath: withInput(""),
+		}, 0, ""},
+		"an omitted boolean is false": {map[string]string{
+			workflow:   caller(""),
+			calledPath: "on:\n  workflow_call:\n    inputs:\n      soft:\n        type: boolean\njobs:\n  test:\n    runs-on: " + arm + "\n    continue-on-error: ${{ inputs.soft }}\n    steps:\n      - run: make test\n",
+		}, 0, ""},
 		"two calls, one amd64": {map[string]string{
 			workflow:   passes(arm) + "  other:\n    uses: ./.github/workflows/called.yml\n    with:\n      runner: " + amd + "\n",
 			calledPath: withInput(""),
