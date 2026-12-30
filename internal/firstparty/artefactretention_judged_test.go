@@ -50,6 +50,23 @@ func TestArtefactRetentionEntryShapes(t *testing.T) {
 		t.Errorf("a job id of every kind of character: %v", err)
 	}
 
+	inTree(t, map[string]string{record.Path: keeps(workflow, "Build", "14", goodReason)})
+	if _, err := firstparty.CheckRecord(everything)(record.Path); err != nil {
+		t.Errorf("a job id starting with a capital: %v", err)
+	}
+
+	// include does not widen the lanes to another file of the default set.
+	const dependabot = ".github/dependabot.yml"
+	inTree(t, map[string]string{
+		dependabot:  uploads(upload, days("14")),
+		record.Path: keeps(dependabot, "build", "14", goodReason) + "analyse:\n  include:\n    - .github/*.yml\n",
+	})
+	gitindextest.Write(t, ".", gitindextest.Files(dependabot)...)
+	got, err := firstparty.CheckArtefactRetention(everything)(record.Path)
+	if err != nil || len(got) != 1 {
+		t.Errorf("an included file of the default set: findings %v, error %v, want one", got, err)
+	}
+
 	inTree(t, map[string]string{record.Path: keeps("\"tools/-->/action.yml\"", "", "14", goodReason)})
 	if _, err := firstparty.CheckRecord(everything)(record.Path); err == nil || !strings.Contains(err.Error(), "comment marker") {
 		t.Errorf("a path closing a comment: %v, want the record refused", err)

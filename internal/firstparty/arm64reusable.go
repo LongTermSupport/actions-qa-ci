@@ -117,8 +117,8 @@ func localWorkflow(job *yaml.Node) (string, bool) {
 }
 
 // inputValues are the inputs a called workflow declares, as one combination of the calling job's
-// matrix gives them: what the call passes, or else the default, which for a boolean with none is
-// false. An input whose value is an expression that is not a matrix value of the call is left
+// matrix gives them: what the call passes, or else the default, or else what GitHub gives for its
+// type (emptyInputs). An input declared a string is one, however its value is written. An input whose value is an expression that is not a matrix value of the call is left
 // out, so what refers to it stays unread. Input names are compared without regard to case, and
 // the values are keyed in lower case.
 func inputValues(config, job *yaml.Node, l leg) map[string]*yaml.Node {
@@ -136,11 +136,15 @@ func inputValues(config, job *yaml.Node, l leg) map[string]*yaml.Node {
 	}
 	for i := 0; i+1 < len(declared.Content); i += 2 {
 		name := strings.ToLower(declared.Content[i].Value)
+		kind := ""
+		if _, declaredType := entry(declared.Content[i+1], "type"); declaredType != nil {
+			kind = declaredType.Value
+		}
 		value, given := passed[name]
 		if !given {
 			_, value = entry(declared.Content[i+1], "default")
-			if _, kind := entry(declared.Content[i+1], "type"); value == nil && kind != nil && kind.Value == "boolean" {
-				value = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"}
+			if empty, typed := emptyInputs[kind]; value == nil && typed {
+				value = &empty
 			}
 		}
 		if value != nil && value.Kind == yaml.ScalarNode && strings.Contains(value.Value, "${{") {
@@ -153,10 +157,25 @@ func inputValues(config, job *yaml.Node, l leg) map[string]*yaml.Node {
 		if value == nil || (value.Kind == yaml.ScalarNode && strings.Contains(value.Value, "${{")) {
 			continue
 		}
+		if kind == "string" && value.Kind == yaml.ScalarNode {
+			text := *value
+			if text.ShortTag() == "!!null" {
+				text.Value = ""
+			}
+			text.Tag = "!!str"
+			value = &text
+		}
 		values[name] = value
 	}
 
 	return values
+}
+
+// emptyInputs is what GitHub gives an input that is not passed and has no default, by its type.
+var emptyInputs = map[string]yaml.Node{
+	"boolean": {Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"},
+	"number":  {Kind: yaml.ScalarNode, Tag: "!!int", Value: "0"},
+	"string":  {Kind: yaml.ScalarNode, Tag: "!!str", Value: ""},
 }
 
 // withInputs is a node with every value that is one known input, or a fromJSON over known inputs
