@@ -309,7 +309,11 @@ func runsGate(script string) bool {
 // of an || compares the answer with 'docs' for inequality, or with 'changed' or 'full' for
 // equality (or negates an equality with 'docs'), so no branch runs the job for documentation.
 func skipsDocs(condition, consult string) bool {
-	text := strings.ReplaceAll(strings.ReplaceAll(compact(condition), "(", ""), ")", "")
+	text := plainNegations(compact(condition), consult)
+	if negatesGroup(text, consult) {
+		return false
+	}
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "(", ""), ")", "")
 	for _, branch := range strings.Split(text, "||") {
 		if !skipsOnBranch(branch, consult) {
 			return false
@@ -317,6 +321,49 @@ func skipsDocs(condition, consult string) bool {
 	}
 
 	return true
+}
+
+// plainNegations rewrites each negated comparison of the answer, grouped on its own, that
+// documentation fails into the comparison it stands for.
+func plainNegations(text, consult string) string {
+	for _, quote := range []string{"'", `"`} {
+		for negated, plain := range map[string]string{"=='docs'": "!='docs'", "!='full'": "=='full'", "!='changed'": "=='changed'"} {
+			negated = strings.ReplaceAll(negated, "'", quote)
+			plain = strings.ReplaceAll(plain, "'", quote)
+			text = strings.ReplaceAll(text, "!("+consult+negated+")", consult+plain)
+		}
+	}
+
+	return text
+}
+
+// negatesGroup says whether a negated group holds the answer: what that skips is not evaluated, so
+// it is not taken to skip documentation.
+func negatesGroup(text, consult string) bool {
+	for {
+		_, after, found := strings.Cut(text, "!(")
+		if !found {
+			return false
+		}
+		depth, end := 1, len(after)
+		for i, c := range after {
+			switch c {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			if depth == 0 {
+				end = i
+
+				break
+			}
+		}
+		if strings.Contains(after[:end], consult) {
+			return true
+		}
+		text = after
+	}
 }
 
 // skipsOnBranch says whether one operand of an || compares the answer so that documentation fails it.
