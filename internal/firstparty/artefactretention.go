@@ -11,7 +11,9 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/LongTermSupport/actions-qa-ci/internal/check"
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/glob"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
 
@@ -190,6 +192,13 @@ func uploadStepOf(step *yaml.Node) (uploadStep, bool) {
 	return found, true
 }
 
+// judged says whether a lane reads the file: one of the default set, or one analyse.include
+// names.
+func judged(rec *record.Record, file string) bool {
+	return check.IsWorkflow(file) || check.IsActionFile(file) ||
+		slices.ContainsFunc(rec.Analyse.Include, func(i record.Included) bool { return i.Path != "" && glob.Match(i.Path, file) })
+}
+
 // checkRetentionRecord reports each artefactRetention entry that no step needs.
 func checkRetentionRecord(known func(id string) bool, recordFile string) ([]finding.Finding, error) {
 	rec, err := record.Load(recordFile, known)
@@ -206,7 +215,7 @@ func checkRetentionRecord(known func(id string) bool, recordFile string) ([]find
 		needed := slices.ContainsFunc(steps, func(s uploadStep) bool {
 			return s.job == e.Job && s.written && s.readable && s.days > record.DefaultRetentionDays
 		})
-		if needed {
+		if needed && judged(rec, e.Path) {
 			continue
 		}
 		of := e.Path
@@ -214,7 +223,9 @@ func checkRetentionRecord(known func(id string) bool, recordFile string) ([]find
 			of = "job " + e.Job + " of " + e.Path
 		}
 		message := fmt.Sprintf("artefactRetention entry %d (%s) is not needed: no upload there asks for more than %d days; remove it", i+1, of, record.DefaultRetentionDays)
-		if slices.ContainsFunc(steps, func(s uploadStep) bool {
+		if !judged(rec, e.Path) {
+			message = fmt.Sprintf("artefactRetention entry %d (%s) allows nothing: no lane reads that file; name it under analyse.include to have it judged, or remove the entry", i+1, of)
+		} else ifslices.ContainsFunc(steps, func(s uploadStep) bool {
 			return s.job == e.Job && (!s.written && !s.shortByDefault || s.written && (!s.readable || s.days == 0))
 		}) {
 			message = fmt.Sprintf("artefactRetention entry %d (%s) is not used: the upload there does not write its days as a number from 1 up; write them on the step's retention-days (at most %d), or remove the entry", i+1, of, e.Days)

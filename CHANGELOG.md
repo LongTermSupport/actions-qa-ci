@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- An `artefactRetention` entry for a file no lane reads is now a finding, and one whose `job` is
+  not a job id, or whose `path` cannot be written on a line of the agent summary, makes the record
+  invalid ([issue 118](https://github.com/LongTermSupport/actions-qa-ci/issues/118)).
+
 ## 0.7.0 — 2026-12-30
 
 ### Added
