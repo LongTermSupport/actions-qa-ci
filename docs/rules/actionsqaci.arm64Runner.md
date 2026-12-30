@@ -14,7 +14,8 @@ call it, by the path `./.github/workflows/<name>` or `$/.github/workflows/<name>
 chain of calls; a workflow with a `workflow_call` and another trigger is judged by itself. An
 `inputs.<name>` that is a whole value takes what the call passes, a value of the calling job's
 matrix among them, or else the input's default, or else what GitHub gives for its type (`false`,
-`0` or `''`). Input names are
+`0` or `''`). A value for a `boolean` or `number` input that is not written as one (a quoted
+`'false'`, say) is not read. Input names are
 compared without regard to case. A value that is one `fromJSON(…)` call is read too, where its
 argument is made only of `inputs.<name>`, quoted strings, `true`, `false`, `!`, `&&` and `||`
 (`${{ fromJSON(inputs.arm64 && inputs.runners || '["ubuntu-24.04"]') }}`), for a matrix, a matrix

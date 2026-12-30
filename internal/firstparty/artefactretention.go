@@ -246,6 +246,9 @@ func checkRetentionRecord(known func(id string) bool, recordFile string) ([]find
 		message := fmt.Sprintf("artefactRetention entry %d (%s) is not needed: no upload there asks for more than %d days; remove it", i+1, of, record.DefaultRetentionDays)
 		if missing {
 			message = fmt.Sprintf("artefactRetention entry %d (%s) allows nothing: there is no such file; remove the entry, or name the file the upload is in", i+1, of)
+		} else if !read && check.IsDefaultFile(e.Path) {
+			// A file of the default set is not one analyse.include can add.
+			message = fmt.Sprintf("artefactRetention entry %d (%s) allows nothing: no lane reads uploads in that file; remove the entry", i+1, of)
 		} else if !read {
 			message = fmt.Sprintf("artefactRetention entry %d (%s) allows nothing: no lane reads that file; track it and name it under analyse.include to have it judged, or remove the entry", i+1, of)
 		} else if slices.ContainsFunc(steps, func(s uploadStep) bool {
