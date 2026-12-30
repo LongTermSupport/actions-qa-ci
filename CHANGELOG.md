@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The action passes every line of its `args` input to `actions-qa`. Before, only the first line was
+  read, so a flag or a file on a later line was silently left out; such a step may newly fail.
 - `actionsqaci.pushConcurrency` reads a context name in any case, as GitHub does, so a group built
   from `github.RUN_ID` is now reported.
 - `actionsqaci.lintCoverage` reads a tracked YAML file up to 16 MiB (was 1 MiB), so a larger

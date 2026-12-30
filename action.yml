@@ -13,7 +13,7 @@ inputs:
     required: false
     default: ""
   args:
-    description: The actions-qa command line, split on whitespace.
+    description: The actions-qa command line, split on whitespace, over as many lines as it is written.
     required: false
     default: check --format github
 
@@ -62,5 +62,6 @@ runs:
         INPUT_ARGS: ${{ inputs.args }}
       run: |
         set -euo pipefail
-        read -r -a argv <<< "$INPUT_ARGS"
+        # read stops at the first newline, so the lines are joined first.
+        read -r -a argv <<< "${INPUT_ARGS//[$'\r\n']/ }"
         actions-qa "${argv[@]}"
