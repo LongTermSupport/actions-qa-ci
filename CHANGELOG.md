@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-30
+
 ### Added
 
 - `actionsqaci.versionPin`: where the project record's `version` is a full `X.Y.Z`, it is the
