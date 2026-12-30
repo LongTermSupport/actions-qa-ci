@@ -180,6 +180,9 @@ func judgeJob(job *yaml.Node) (bool, bool, bool) {
 	arm, readable := false, expanded.includesKnown
 	for _, l := range expanded.combinations {
 		onArm, ok := legOnArm(job, l)
+		if _, maybe := l[maybeExcluded]; maybe && onArm {
+			onArm, ok = false, false
+		}
 		readable = readable && ok
 		if !onArm {
 			continue
@@ -507,9 +510,12 @@ func excluded(combinations []leg, excludes *yaml.Node) ([]leg, bool) {
 		}
 		var kept []leg
 		for _, combination := range combinations {
-			matches, certain := excludeMatches(exclude, combination)
+			matches, certain, doubtful := excludeMatches(exclude, combination)
 			if !certain {
 				return nil, false
+			}
+			if doubtful {
+				combination[maybeExcluded] = &yaml.Node{}
 			}
 			if !matches {
 				kept = append(kept, combination)
@@ -521,22 +527,42 @@ func excluded(combinations []leg, excludes *yaml.Node) ([]leg, bool) {
 	return combinations, true
 }
 
+// maybeExcluded is the key that marks a combination an exclude may drop, because it compares an
+// expression this check has not read. No matrix key is empty. Such a combination is kept, so its
+// job is still judged, and is never taken to run on arm64.
+const maybeExcluded = ""
+
 // excludeMatches says whether an exclude entry matches a combination: every key it names has the
-// same value there. The second result is false when a value compared is not known.
-func excludeMatches(exclude *yaml.Node, combination leg) (bool, bool) {
+// same value there. The second result is false when a value is not known. The third is true when
+// every key that can be compared agrees and another holds an unread expression on either side.
+func excludeMatches(exclude *yaml.Node, combination leg) (bool, bool, bool) {
+	doubtful := false
 	for i := 0; i+1 < len(exclude.Content); i += 2 {
 		value, present := combination[exclude.Content[i].Value]
 		switch {
 		case !present:
-			return false, true
+			return false, true, false
 		case value == nil:
-			return false, false
+			return false, false, false
+		case unread(value) || unread(exclude.Content[i+1]):
+			doubtful = true
 		case !sameNode(value, exclude.Content[i+1]):
-			return false, true
+			return false, true, false
 		}
 	}
 
-	return true, true
+	return !doubtful, true, doubtful
+}
+
+// unread says whether a value holds an expression, so that what it compares equal to is not
+// known.
+func unread(node *yaml.Node) bool {
+	node = resolve(node)
+	if node.Kind == yaml.ScalarNode {
+		return strings.Contains(node.Value, "${{")
+	}
+
+	return slices.ContainsFunc(node.Content, unread)
 }
 
 // sameNode says whether two YAML values are equal: the same scalar text, or the same items or
