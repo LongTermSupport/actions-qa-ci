@@ -6,9 +6,6 @@
 
 - `actionsqaci.inlineSuppression` finds a ShellCheck directive that a `run:` value holds only
   once YAML decodes it (an escape, or two folded lines), which ShellCheck obeyed unreported.
-
-### Fixed
-
 - `actionsqaci.requiredChecks` no longer passes a required check whose workflow's `pull_request`
   trigger does not start for every pull request to the branch (a `branches`, `branches-ignore`,
   `paths`, `paths-ignore` or `types` filter). Such a repository can newly fail. A default branch
