@@ -45,7 +45,9 @@ entry is then matched against those original combinations alone: it is added to 
 original values it leaves as they are (overwriting a value an earlier include added, if it names
 one), and becomes a combination of its own when it fits none. A later include is never added to a
 combination an earlier include made, so `{fruit: banana}` and `{fruit: banana, animal: cat}` are
-two combinations. A matrix of `include` entries alone runs each as its own combination. A key a
+two combinations. A matrix of `include` entries alone runs each as its own combination. A combination that an
+`exclude` may drop, because every key it can compare agrees and another holds an expression the
+check has not read, is never taken to run on arm64. A key a
 combination does not have is absent there, not unknown. Each combination is judged by itself:
 
 - A matrix reference in `runs-on`, in a label of a `runs-on` list, or in the `labels` of a group

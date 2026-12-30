@@ -72,6 +72,14 @@ func calledJobs(job *yaml.Node, chain []string) ([]calledJob, error) {
 		combinations = []leg{{}}
 	}
 	for _, l := range combinations {
+		// A call an unread exclude may drop proves nothing about arm64.
+		_, maybe := l[maybeExcluded]
+		addAs := func(one calledJob) {
+			if maybe && one.arm {
+				one.counted, one.arm, one.readable = false, false, false
+			}
+			add(one)
+		}
 		values := inputValues(call.config, job, l)
 		copies := map[*yaml.Node]*yaml.Node{}
 		for i := 0; i+1 < len(jobs.Content); i += 2 {
@@ -84,11 +92,11 @@ func calledJobs(job *yaml.Node, chain []string) ([]calledJob, error) {
 				}
 				for _, one := range inner {
 					one.via = jobs.Content[i].Value + "/" + one.via
-					add(one)
+					addAs(one)
 				}
 			case runsCode(body):
 				counted, arm, readable := judgeJob(body)
-				add(calledJob{file: file, id: jobs.Content[i].Value, counted: counted, arm: arm, readable: readable})
+				addAs(calledJob{file: file, id: jobs.Content[i].Value, counted: counted, arm: arm, readable: readable})
 			}
 		}
 	}

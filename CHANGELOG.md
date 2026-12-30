@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **Some jobs now pass that 0.7.0 reported:** in a called workflow, a runner read with `fromJSON`
+  through an input's default, or, for an input with no default that the call does not pass,
+  through GitHub's empty value for its type (`false`, `0` or `''`).
+- `actionsqaci.arm64Runner` no longer counts a combination that a matrix `exclude` may drop
+  because it compares an expression the check has not read, so such a job is now reported.
 - `actionsqaci.arm64Runner` reads `fromJSON(…)` over the inputs of a called workflow, with what
   the call passes, else the default, else GitHub's empty value for the input's type, so a job that runs on arm64 that way is no longer reported
   ([issue 120](https://github.com/LongTermSupport/actions-qa-ci/issues/120)). An exception
