@@ -84,8 +84,8 @@ func looselyEqual(value, literal *yaml.Node) bool {
 	return asNumber(value) == asNumber(literal)
 }
 
-// quoted are the ways of writing a scalar that make it a string whatever it says.
-const quoted = yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle | yaml.LiteralStyle | yaml.FoldedStyle
+// quotedStyles are the ways of writing a scalar that make it a string whatever it says.
+const quotedStyles = yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle | yaml.LiteralStyle | yaml.FoldedStyle
 
 // plainWords are the unquoted scalars GitHub reads as a boolean or a null, with the number each
 // converts to.
@@ -98,7 +98,7 @@ var plainWords = map[string]float64{
 // unquoted one that is no boolean, null or number as its own reader has them (actions/runner,
 // YamlObjectReader.cs), which the YAML library's tags do not follow.
 func isText(node *yaml.Node) bool {
-	if node.Style&quoted != 0 || (node.Style&yaml.TaggedStyle != 0 && node.ShortTag() == "!!str") {
+	if node.Style&quotedStyles != 0 || (node.Style&yaml.TaggedStyle != 0 && node.ShortTag() == "!!str") {
 		return true
 	}
 	if _, word := plainWords[node.Value]; word {
