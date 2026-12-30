@@ -40,6 +40,9 @@ const (
 	personaAuditor = "auditor"
 )
 
+// panicExit is the exit code of a Rust program that panicked: zizmor crashed, and judged nothing.
+const panicExit = 101
+
 // limits bound a zizmor process: how long it may run, how much it may write to standard output,
 // and how much of its standard error is kept.
 type limits struct {
@@ -137,7 +140,7 @@ func lint(binary, path, persona string, bound limits) ([]finding.Finding, error)
 
 	var exit *exec.ExitError
 	if errors.As(waitErr, &exit) {
-		if status, isWait := exit.Sys().(syscall.WaitStatus); (isWait && status.Signaled()) || exit.ExitCode() == 128+int(syscall.SIGSEGV) {
+		if status, isWait := exit.Sys().(syscall.WaitStatus); (isWait && status.Signaled()) || exit.ExitCode() == 128+int(syscall.SIGSEGV) || exit.ExitCode() == panicExit {
 			return nil, &check.NoVerdictError{Lane: "zizmor", Path: path, Reason: fmt.Sprintf("zizmor ended abnormally (%v): %s", exit, excerpt(diagnostics.buffer.Bytes()))}
 		}
 

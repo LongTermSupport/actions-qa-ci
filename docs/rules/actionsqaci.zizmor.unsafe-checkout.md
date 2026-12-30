@@ -4,8 +4,8 @@
 
 A workflow does not set `allow-unsafe-pr-checkout: true` on `actions/checkout`.
 
-zizmor reports this at the regular persona, which the lane runs by default. The audit works
-offline.
+zizmor reports this at the regular persona, which the lane runs by default, whatever trigger the
+workflow has. The audit works offline.
 
 ## Hazard
 

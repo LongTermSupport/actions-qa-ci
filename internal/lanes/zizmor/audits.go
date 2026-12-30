@@ -108,7 +108,7 @@ var listed = []listedAudit{
 	{"unpinned-tools", "The known tool-downloading actions (setup-trivy, load-secrets-action) are given a version, not none or latest", ""},
 	{"unpinned-uses", "uses: is pinned to a full commit SHA", ""},
 	{"unredacted-secrets", "A secret is used whole, not as a field of structured data the runner would not redact", ""},
-	{"unsafe-checkout", "actions/checkout's refusal to check out fork code on a privileged trigger is not turned off", ""},
+	{"unsafe-checkout", "actions/checkout's refusal to check out fork code is not turned off", ""},
 	{"unsound-condition", "An if: condition does not hold a fenced expression in a block scalar that keeps its newline, which makes it always true", ""},
 	{"unsound-contains", "contains() searches a list, not a string a partial match could satisfy", ""},
 	{"unsound-ternary", "A && / || pseudo-ternary does not have a statically falsy true value", ""},
