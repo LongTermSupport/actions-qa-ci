@@ -225,7 +225,8 @@ analysis. `actionsqaci.lintCoverage` reports every tracked file that has a top-l
 `jobs`, or is an `action.yml` with `runs`, that is neither analysed by default nor declared, and
 a declaration that excuses nothing. It lists the tracked files by reading the repository's own
 index (no `git` is run, and no other tool is needed), so a file not yet added is not seen; an
-index it cannot read completely is exit 3. It is about the project, not one file, so `check` runs
+index it cannot read completely is exit 3. A tracked YAML file over 16 MiB, or that cannot be
+opened, is exit 4 unless declared. It is about the project, not one file, so `check` runs
 it once whether or not the project has a record, and naming files on the command line runs only
 the lanes that cover them. The patterns are the small glob of `internal/glob` (`*`, `?`, `**` as
 a whole segment).
@@ -277,7 +278,7 @@ The other sections the design gives the record arrive with the checks that use t
 | 1    | analysed, findings reported                                          |
 | 2    | the command line or a project record was wrong; nothing was analysed |
 | 3    | the toolchain itself failed: a rule, a bundled tool or its pinned binary, a page the build should hold, or output that could not be written |
-| 4    | the analysis could not reach a verdict: a file it should cover could not be read as a plain file, the branch protection `--online` asked for could not be read, or the process a lane ran in crashed, was killed, wrote too much or ran past its time limit |
+| 4    | the analysis could not reach a verdict: a file it should cover could not be read as a plain file (or, for `actionsqaci.lintCoverage`, was over 16 MiB), the branch protection `--online` asked for could not be read, or the process a lane ran in crashed, was killed, wrote too much or ran past its time limit |
 
 A usage error writes nothing to standard output: it is not a verdict.
 

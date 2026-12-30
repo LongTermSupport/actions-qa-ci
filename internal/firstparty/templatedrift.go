@@ -104,8 +104,16 @@ func workingRoot() (string, error) {
 // file is opened without blocking and without following a link, and judged by what was opened,
 // so a pipe or a link in its place is reported and never read.
 func readTemplateFile(root, name string) ([]byte, string, error) {
-	return readUpTo(root, name, maxTemplateSize)
+	data, problem, err := readUpTo(root, name, maxTemplateSize)
+	if problem == tooLarge(maxTemplateSize) {
+		problem += " and cannot be compared"
+	}
+
+	return data, problem, err
 }
+
+// tooLarge is why a file over a limit is not read.
+func tooLarge(limit int) string { return fmt.Sprintf("is larger than %d bytes", limit) }
 
 // readUpTo is readTemplateFile with a limit of its own.
 func readUpTo(root, name string, limit int) ([]byte, string, error) {
@@ -146,7 +154,7 @@ func readUpTo(root, name string, limit int) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("cannot read %s: %w", name, err)
 	}
 	if len(data) > limit {
-		return nil, fmt.Sprintf("is larger than %d bytes and cannot be compared", limit), nil
+		return nil, tooLarge(limit), nil
 	}
 
 	return data, "", nil

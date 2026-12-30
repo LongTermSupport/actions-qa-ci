@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/LongTermSupport/actions-qa-ci/internal/check"
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
 	"github.com/LongTermSupport/actions-qa-ci/internal/output"
@@ -47,6 +48,9 @@ func ruleHarness(env Env, args []string, stdout, stderr io.Writer) int {
 	if errors.Is(err, record.ErrInvalid) {
 		// A mistake in the project record is the project's to fix; no verdict is reached.
 		return refuseInvalid(stderr, err)
+	}
+	if errors.Is(err, check.ErrNotAnalysable) {
+		return noVerdict(stderr, fmt.Errorf("rule %s on %s: %w", rule.ID, path, err))
 	}
 	if err != nil {
 		return fault(stderr, fmt.Errorf("rule %s failed on %s: %w", rule.ID, path, err))

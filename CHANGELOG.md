@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `actions-qa rule` exits 4, not 3, when a rule cannot reach a verdict, as `check` does.
 - The action passes every line of its `args` input to `actions-qa`. Before, only the first line was
   read, so a flag or a file on a later line was silently left out; such a step may newly fail, or
   check less than before.

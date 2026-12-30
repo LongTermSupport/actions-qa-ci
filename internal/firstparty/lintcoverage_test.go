@@ -291,6 +291,10 @@ func TestAFileTooLargeToExamineIsNoVerdictUnlessDeclared(t *testing.T) {
 	if !errors.Is(err, check.ErrNotAnalysable) {
 		t.Errorf("findings %+v, error %v; want no verdict", got, err)
 	}
+	// Nothing is compared here: that wording is the template check's.
+	if err != nil && (!strings.Contains(err.Error(), "is larger than") || strings.Contains(err.Error(), "compared")) {
+		t.Errorf("error %v; want the size named, and no talk of comparing", err)
+	}
 
 	got, err = covered(t, map[string]string{"huge.yml": huge, recordPath: unanalysedRecord("huge.yml")}, "huge.yml")
 	if err != nil || len(got) != 0 {
