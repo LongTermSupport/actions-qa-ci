@@ -3,6 +3,7 @@ package record
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
@@ -17,6 +18,9 @@ const (
 	DefaultRetentionDays = 2
 	MaxRetentionDays     = 400
 )
+
+// jobID is the form GitHub requires of a job's id.
+var jobID = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 
 // RetentionEntry says why one job, or one composite action, keeps an artefact longer than
 // DefaultRetentionDays, and the most days it may ask for.
@@ -100,6 +104,11 @@ func retentionFaults(entries []RetentionEntry) []string {
 			faults = append(faults, where+": an action file has no job; remove job")
 		case !action && e.Job == "":
 			faults = append(faults, where+": job is missing; name the job by its id")
+		case e.Job != "" && !jobID.MatchString(e.Job):
+			faults = append(faults, fmt.Sprintf("%s: job %q is not a job id: letters, digits, - and _, not starting with a digit or -", where, e.Job))
+		case strings.ContainsFunc(e.Path, finding.IsControlOrSeparator) || strings.Contains(e.Path, "<!--") || strings.Contains(e.Path, "-->"):
+			// The path is written into the agent summary, one line of markdown.
+			faults = append(faults, fmt.Sprintf("%s: path %q holds a line separator or an HTML comment marker", where, e.Path))
 		case e.Days <= DefaultRetentionDays || e.Days > MaxRetentionDays:
 			faults = append(faults, fmt.Sprintf("%s: days must be from %d to %d; up to %d needs no entry", where, DefaultRetentionDays+1, MaxRetentionDays, DefaultRetentionDays))
 		case listed[[2]string{e.Path, e.Job}]:
