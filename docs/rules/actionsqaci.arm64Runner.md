@@ -14,7 +14,13 @@ call it, by the path `./.github/workflows/<name>` or `$/.github/workflows/<name>
 chain of calls; a workflow with a `workflow_call` and another trigger is judged by itself. An
 `inputs.<name>` that is a whole value takes what the call passes, a value of the calling job's
 matrix among them, or else the input's default (false for a boolean with none). Input names are
-compared without regard to case. Each called job that runs steps must run on arm64
+compared without regard to case. A value that is one `fromJSON(…)` call is read too, where its
+argument is made only of `inputs.<name>`, quoted strings, `true`, `false`, `!`, `&&` and `||`
+(`${{ fromJSON(inputs.arm64 && inputs.runners || '["ubuntu-24.04"]') }}`), for a matrix, a matrix
+key or `runs-on`; brackets, another context or function, or a result that is not JSON leave it
+unread. What is judged is what the calls in this repository pass, and the defaults where they pass
+nothing: what a caller in another repository passes instead cannot be seen, so a default that runs
+on arm64 does not show that every consumer does. Each called job that runs steps must run on arm64
 in some combination of the calling job's matrix; one that does not is reported at the calling
 job's key, and an exception for it names the calling workflow and job. A call written
 `owner/repo/.github/workflows/<name>@ref` is not judged, even one that names this repository.
@@ -56,8 +62,8 @@ combination does not have is absent there, not unknown. Each combination is judg
   checkout and setup whose test step has `continue-on-error: true` therefore does not count, as
   its tests may fail unseen.
 
-A runner that cannot be read (an expression on `inputs`, a `fromJSON`, a matrix that is itself an
-expression, a key or field a combination does not have, a value that is neither a label nor a list
+A runner that cannot be read (an expression or `fromJSON` not read as above, a matrix that is
+itself such an expression, a key or field a combination does not have, a value that is neither a label nor a list
 of labels, an `include` that is an expression and may add combinations) is not taken to be arm64,
 and the finding says so.
 

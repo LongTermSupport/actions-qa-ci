@@ -159,7 +159,8 @@ func inputValues(config, job *yaml.Node, l leg) map[string]*yaml.Node {
 	return values
 }
 
-// withInputs is a node with every value that is one known input replaced by that input's value.
+// withInputs is a node with every value that is one known input, or a fromJSON over known inputs
+// (fromJSONOfInputs), replaced by what it stands for.
 // copies holds what has been copied, so that an anchor used many times, or within itself, is
 // copied once.
 func withInputs(node *yaml.Node, values map[string]*yaml.Node, copies map[*yaml.Node]*yaml.Node) *yaml.Node {
@@ -169,6 +170,9 @@ func withInputs(node *yaml.Node, values map[string]*yaml.Node, copies map[*yaml.
 			if value, known := values[strings.ToLower(reference[1])]; known {
 				return value
 			}
+		}
+		if value, known := fromJSONOfInputs(node.Value, values); known {
+			return value
 		}
 
 		return node
