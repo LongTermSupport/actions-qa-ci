@@ -113,7 +113,7 @@ func decodedDirectives(data []byte) []scriptNode {
 		if node.Kind == yaml.MappingNode {
 			for i := 0; i+1 < len(node.Content); i += 2 {
 				value := resolve(node.Content[i+1])
-				if resolve(node.Content[i]).Value == "run" &&value.Kind == yaml.ScalarNode && !seen[value] && holdsDirective(value.Value) {
+				if resolve(node.Content[i]).Value == "run" && value.Kind == yaml.ScalarNode && !seen[value] && holdsDirective(value.Value) {
 					seen[value] = true
 					scripts = append(scripts, value)
 				}
