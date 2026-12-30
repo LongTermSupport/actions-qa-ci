@@ -17,6 +17,11 @@ func TestTheWorkflowPropertiesOfTheJobContextAreNotReported(t *testing.T) {
 		"job.workflow_shaa":       true,
 		"github.job_workflow_sha": true,
 		"runner.workflow_sha":     true,
+		// Each is a string, so a property of one does not exist.
+		"job.workflow_ref.nope":        true,
+		"job.workflow_sha.nope":        true,
+		"job.workflow_repository.nope": true,
+		"job.workflow_file_path.nope":  true,
 	} {
 		target := inProject(t, fixture{
 			target: ".github/workflows/w.yml",
