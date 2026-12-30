@@ -144,25 +144,32 @@ func stringNumber(text string) float64 {
 	if number, ok := prefixedNumber(text); ok {
 		return number
 	}
-	if !decimalNumber.MatchString(text) {
-		return math.NaN()
-	}
-	// Out of range is an infinity, which ParseFloat returns with its error.
-	number, err := strconv.ParseFloat(text, 64)
-	if err != nil && !errors.Is(err, strconv.ErrRange) {
-		return math.NaN()
+	if number, ok := decimal(text); ok {
+		return number
 	}
 
-	return number
+	return math.NaN()
 }
 
-// prefixedNumber is a hexadecimal (0x) or octal (0o) number.
+// decimal is a decimal number. One too large to hold is an infinity, as GitHub parses it.
+func decimal(text string) (float64, bool) {
+	if !decimalNumber.MatchString(text) {
+		return 0, false
+	}
+	// ParseFloat returns the infinity with its range error.
+	number, err := strconv.ParseFloat(text, 64)
+
+	return number, err == nil || errors.Is(err, strconv.ErrRange)
+}
+
+// prefixedNumber is a hexadecimal (0x) or octal (0o) number, which GitHub holds in 32 bits with
+// a sign: a set top bit is negative, and a wider one is no number.
 func prefixedNumber(text string) (float64, bool) {
 	for prefix, base := range map[string]int{"0x": 16, "0o": 8} {
 		if digits, ok := strings.CutPrefix(text, prefix); ok {
-			whole, err := strconv.ParseUint(digits, base, 64)
+			whole, err := strconv.ParseUint(digits, base, 32)
 
-			return float64(whole), err == nil
+			return float64(int32(whole)), err == nil
 		}
 	}
 
@@ -186,10 +193,6 @@ func githubNumber(text string) (float64, bool) {
 	case ".nan":
 		return math.NaN(), true
 	}
-	if !decimalNumber.MatchString(text) {
-		return 0, false
-	}
-	decimal, err := strconv.ParseFloat(text, 64)
 
-	return decimal, err == nil
+	return decimal(text)
 }
