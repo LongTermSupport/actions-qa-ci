@@ -47,6 +47,10 @@
       "description": "actionsqaci.pushConcurrency takes a push to main to be a push to the default branch. The repository's real default branch is not read, so a workflow that pushes only to a default branch with another name is not checked."
     },
     {
+      "id": "event-concurrency-group-not-evaluated",
+      "description": "actionsqaci.eventConcurrencyKey matches a concurrency group as text and does not evaluate it, so a group that gives both events one value written another way is reported, and one that differs through a context it does not list (env, needs, a matrix value) is not. It takes a push to main to be a push to the default branch."
+    },
+    {
       "id": "push-concurrency-condition-not-evaluated",
       "description": "actionsqaci.pushConcurrency accepts a per-run value in a concurrency group only in the second arm of github.event_name == 'pull_request' && <shared> || <per run>, with cancel-in-progress exactly ${{ github.event_name == 'pull_request' }}. Both are matched as text with whitespace removed, not evaluated, so an equivalent expression written another way is reported, and a first arm that is falsy at run time (making a pull request's group per run too) is not."
     },

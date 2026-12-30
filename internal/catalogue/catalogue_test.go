@@ -138,6 +138,8 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 		{"scopedRunRecord", "sub/.github/actions-qa-ci.yml", false},
 		{"pushConcurrency", ".github/workflows/ci.yaml", true},
 		{"pushConcurrency", ".github/workflows/sub/ci.yml", false},
+		{"eventConcurrencyKey", ".github/workflows/ci.yml", true},
+		{"eventConcurrencyKey", "action.yml", false},
 		{"workflowRunFanout", ".github/workflows/watch.yml", true},
 		{"workflowRunFanout", "other/.github/workflows/ci.yml", false},
 		{"scheduleBudget", ".github/workflows/nightly.yml", true},
@@ -156,7 +158,7 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 			t.Errorf("lane %s selects %s = %v, want %v", c.lane, c.path, got, c.want)
 		}
 	}
-	if len(lanes) != 16 {
+	if len(lanes) != 17 {
 		t.Errorf("lanes = %d; a lane added here needs cases above", len(lanes))
 	}
 }

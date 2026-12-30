@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `actionsqaci.eventConcurrencyKey`: a workflow that a push to a branch and a `pull_request` both
+  start, and that can cancel a run in progress, gives the two one concurrency group for a branch
+  ([issue 98](https://github.com/LongTermSupport/actions-qa-ci/issues/98)). Expect new findings
+  where the group uses `github.ref`; write `github.head_ref || github.ref_name`.
+
 ### Changed
 
 - `shellcheck` moves from v0.11.0 to v0.12.0.

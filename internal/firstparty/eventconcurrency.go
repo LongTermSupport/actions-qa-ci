@@ -1,0 +1,108 @@
+package firstparty
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+)
+
+// EventConcurrencyKey is the check that a push and a pull request of one branch share a group.
+const EventConcurrencyKey = finding.ToolPrefix + ".eventConcurrencyKey"
+
+var (
+	// oneBranchValues are the ways, whitespace removed, to write the branch so that both events
+	// give its bare name.
+	oneBranchValues = strings.NewReplacer(
+		"github.head_ref||github.ref_name", "",
+		"github.event.pull_request.head.ref||github.ref_name", "",
+	)
+	// differsByEvent are the contexts that do not hold the same value in a push run and in a pull
+	// request run of one branch.
+	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|event\.(pull_request|number|ref))\b`)
+)
+
+const eventConcurrencyFix = "key the group on github.head_ref || github.ref_name, which is the branch's name in both, for example group: \"${{ github.workflow }}-${{ github.head_ref || github.ref_name }}\""
+
+// CheckEventConcurrencyKey is the check on one workflow that a push to a branch and a pull
+// request both start: a finding at each concurrency that can cancel a run in progress and whose
+// group, matched as text, differs between the two for one branch. A group built per run is
+// actionsqaci.pushConcurrency's to judge and is left alone.
+func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
+	top, err := readWorkflow(file)
+	if err != nil || top == nil {
+		return nil, err
+	}
+	events := triggers(top)
+	push, pushes := events["push"]
+	if _, pulls := events["pull_request"]; !pulls || !pushes || !admitsOtherBranch(push.config) {
+		return nil, nil
+	}
+
+	owners := []*yaml.Node{top}
+	if _, jobs := entry(top, "jobs"); jobs != nil && jobs.Kind == yaml.MappingNode {
+		for i := 1; i < len(jobs.Content); i += 2 {
+			owners = append(owners, resolve(jobs.Content[i]))
+		}
+	}
+
+	var found []finding.Finding
+	for _, owner := range owners {
+		key, concurrency := entry(owner, "concurrency")
+		group, grouped := groupOf(concurrency)
+		if !grouped || !canCancel(concurrency) || perRun(group) != "" {
+			continue
+		}
+		rest := oneBranchValues.Replace(strings.Join(strings.Fields(group), ""))
+		differs := differsByEvent.FindString(rest)
+		if differs == "" {
+			continue
+		}
+		message := fmt.Sprintf("a push and a pull request of one branch both start this and its concurrency group uses %s, which differs between them, so the two runs never cancel each other and both complete; %s", differs, eventConcurrencyFix)
+		f, err := newFinding(EventConcurrencyKey, file, key.Line, key.Column, message)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, f)
+	}
+	finding.Sort(found)
+
+	return found, nil
+}
+
+// admitsOtherBranch says whether a push trigger can start for a branch a pull request could come
+// from: any branch but the default one.
+func admitsOtherBranch(push *yaml.Node) bool {
+	branches, filtered := list(push, "branches")
+	if filtered {
+		for _, pattern := range branches {
+			if pattern != "main" && !strings.HasPrefix(pattern, "!") {
+				return true
+			}
+		}
+
+		return false
+	}
+	if _, ignoring := list(push, "branches-ignore"); ignoring {
+		return true
+	}
+	_, tags := list(push, "tags")
+	_, tagsIgnored := list(push, "tags-ignore")
+
+	return !tags && !tagsIgnored
+}
+
+// canCancel says whether a concurrency can cancel a run in progress: cancel-in-progress is there
+// and is not written as false.
+func canCancel(concurrency *yaml.Node) bool {
+	_, cancel := entry(concurrency, "cancel-in-progress")
+	if cancel == nil {
+		return false
+	}
+	written := strings.Join(strings.Fields(cancel.Value), "")
+
+	return written != "false" && written != "${{false}}"
+}

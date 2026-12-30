@@ -53,6 +53,10 @@ func TriggerRules(known func(id string) bool) []registry.Rule {
 		Summary: "A workflow triggered by a push to main has a concurrency group keyed so that runs on main collapse",
 		Check:   CheckPushConcurrency,
 	}, {
+		ID:      EventConcurrencyKey,
+		Summary: "A workflow that a branch push and a pull request both start, and that can cancel a run in progress, gives the two one concurrency group for a branch",
+		Check:   CheckEventConcurrencyKey,
+	}, {
 		ID:      WorkflowRunFanout,
 		Summary: "A job started by workflow_run gates on an allowlist of the watched run's conclusions, so a cancelled run starts nothing",
 		Check:   CheckWorkflowRunFanout,
