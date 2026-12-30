@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
@@ -80,13 +81,23 @@ func scopeFlags(args []string) (record.Change, string) {
 	return change, ""
 }
 
-// changedFiles are the paths read, one a line, blank lines aside.
+// changedFiles are the paths read, one a line, blank lines aside. git writes a name with an
+// unusual byte in double quotes, escaped as in C, so a line that opens a quote is unquoted; one
+// that cannot be is an error, as the change it names is then unknown.
 func changedFiles(changed io.Reader) ([]string, error) {
 	lines := bufio.NewScanner(changed)
 	lines.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	var files []string
 	for lines.Scan() {
-		if p := strings.TrimSuffix(lines.Text(), "\r"); p != "" {
+		p := strings.TrimSuffix(lines.Text(), "\r")
+		if strings.HasPrefix(p, `"`) {
+			name, err := strconv.Unquote(p)
+			if err != nil {
+				return nil, fmt.Errorf("the line %q opens a quote and is not a quoted file name: %w", p, err)
+			}
+			p = name
+		}
+		if p != "" {
 			files = append(files, p)
 		}
 	}

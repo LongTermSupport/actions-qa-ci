@@ -41,5 +41,11 @@ func TestARequiredCheckNeedsATriggerThatEveryPullRequestToTheBranchStarts(t *tes
 		case c.reason != "" && (len(got) != 1 || !strings.Contains(got[0].Message, "its "+c.reason+" filter")):
 			t.Errorf("%s: findings %v, want one naming its %s filter", name, got, c.reason)
 		}
+		// Only a branch filter judged against an unnamed default branch can be wrong about which
+		// branch that is, so only its message says how to name it.
+		hint := strings.HasPrefix(c.reason, "branches") && c.record != onBranch
+		if len(got) == 1 && strings.Contains(got[0].Message, "`branch:`") != hint {
+			t.Errorf("%s: %q; names `branch:` wrongly or not at all", name, got[0].Message)
+		}
 	}
 }
