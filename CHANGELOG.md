@@ -2,13 +2,15 @@
 
 ## Unreleased
 
+## 0.7.3 — 2026-12-30
+
 ### Fixed
 
 - `actionsqaci.arm64Runner` reads numbers in `exclude` and `include` comparisons as GitHub does:
   `010` is ten, and `1_000` is a string. A job may newly be reported, or newly pass.
 - It no longer rules a later `include` out because an earlier, unread one gave only part of a value,
   so a job 0.7.2 passed may now be reported. A mapping or list an `include` may set to what it
-  already holds stays known.
+  already holds stays known, so a job 0.7.2 reported may now pass for that reason.
 
 ## 0.7.2 — 2026-12-30
 
