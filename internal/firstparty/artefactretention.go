@@ -225,7 +225,7 @@ func checkRetentionRecord(known func(id string) bool, recordFile string) ([]find
 		message := fmt.Sprintf("artefactRetention entry %d (%s) is not needed: no upload there asks for more than %d days; remove it", i+1, of, record.DefaultRetentionDays)
 		if !judged(rec, e.Path) {
 			message = fmt.Sprintf("artefactRetention entry %d (%s) allows nothing: no lane reads that file; name it under analyse.include to have it judged, or remove the entry", i+1, of)
-		} else ifslices.ContainsFunc(steps, func(s uploadStep) bool {
+		} else if slices.ContainsFunc(steps, func(s uploadStep) bool {
 			return s.job == e.Job && (!s.written && !s.shortByDefault || s.written && (!s.readable || s.days == 0))
 		}) {
 			message = fmt.Sprintf("artefactRetention entry %d (%s) is not used: the upload there does not write its days as a number from 1 up; write them on the step's retention-days (at most %d), or remove the entry", i+1, of, e.Days)
