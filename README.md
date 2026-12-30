@@ -117,9 +117,9 @@ calibrations:
 
 An audit named there is run at zizmor's auditor persona as well, and only its findings are kept,
 so enabling one audit changes what no other reports; its findings are excepted like any other.
-Only an audit the regular persona leaves out and this build runs can be enabled (the six whose
+Only an audit the regular persona leaves out and this build runs can be enabled (the five whose
 rule says so: `anonymous-definition`, `concurrency-limits`, `secrets-outside-env`,
-`self-hosted-runner`, `superfluous-actions`, `undocumented-permissions`); anything else is
+`self-hosted-runner`, `undocumented-permissions`); anything else is
 refused with the entry's line. Asking for a defence makes the standard stricter, so it needs no
 justification. `actions-qa rules` shows an enabled audit with an `enabled:` line. The audits that
 need GitHub (`impostor-commit`,

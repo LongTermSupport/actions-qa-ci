@@ -37,7 +37,6 @@ var widerPersonaOnly = []string{
 	"concurrency-limits",
 	"secrets-outside-env",
 	"self-hosted-runner",
-	"superfluous-actions",
 	"undocumented-permissions",
 }
 

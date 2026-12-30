@@ -185,7 +185,7 @@ its page offline.
 - `actionsqaci.zizmor.self-hosted-runner` — A job runs on a GitHub-hosted runner unless self-hosting is a recorded decision (not reported by check unless the project record's calibrations.enable names it: zizmor's regular persona, which check runs, leaves it out)
 - `actionsqaci.zizmor.self-repository` — A step that uses an action of the repository's own checkout is written uses: $/path, not uses: ./path
 - `actionsqaci.zizmor.stale-action-refs` — A pinned commit is the commit of a release tag (not run by this build: it asks GitHub about the repositories a workflow uses, and this build runs zizmor offline)
-- `actionsqaci.zizmor.superfluous-actions` — No action does what the runner image already provides (not reported by check unless the project record's calibrations.enable names it: zizmor's regular persona, which check runs, leaves it out)
+- `actionsqaci.zizmor.superfluous-actions` — No action does what the runner image already provides
 - `actionsqaci.zizmor.template-injection` — No ${{ }} expansion puts attacker-controllable data into code
 - `actionsqaci.zizmor.typosquat-uses` — No uses: names a repository that imitates a popular one
 - `actionsqaci.zizmor.undocumented-permissions` — Every entry of a permissions: block says why it is needed (not reported by check unless the project record's calibrations.enable names it: zizmor's regular persona, which check runs, leaves it out)
