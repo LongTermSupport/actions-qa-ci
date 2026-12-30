@@ -250,6 +250,10 @@ func Convert(path string, errs []*upstream.Error) ([]finding.Finding, error) {
 			return nil, fmt.Errorf("actionlint reported a finding of kind %q, which this toolchain has no identifier for", e.Kind)
 		}
 
+		if jobWorkflowRefusal.MatchString(e.Message) {
+			continue
+		}
+
 		f := finding.Finding{
 			ID:         ID(e.Kind),
 			Tool:       Tool,
@@ -273,6 +277,12 @@ func Convert(path string, errs []*upstream.Error) ([]finding.Finding, error) {
 }
 
 const shellcheckKind = "shellcheck"
+
+// jobWorkflowRefusal is how actionlint words its refusal of the properties of the job context
+// that name the workflow file defining the job. GitHub documents them and this release of
+// actionlint predates them, so the refusal is false. The object type, which only the job context
+// has, keeps the same names on any other context reported.
+var jobWorkflowRefusal = regexp.MustCompile(`^property "workflow_(ref|sha|repository|file_path)" is not defined in object type \{check_run_id: number; `)
 
 // shellcheckReport is how actionlint words a ShellCheck finding: the code, the level, and the
 // position within the script, then ShellCheck's own text.
