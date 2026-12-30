@@ -1,5 +1,5 @@
 // Package check decides which files an analysis covers and runs the lanes over them. It holds
-// no rule of its own: a lane is handed in, and a failure of any lane stops the run, because a
+// no rule of its own: a lane is handed in, and a failure of any lane fails the run, because a
 // run that skipped something has no verdict to give.
 package check
 
@@ -56,8 +56,9 @@ func (e *LaneError) Error() string {
 func (e *LaneError) Unwrap() error { return e.Err }
 
 // Run gives each lane, in the order given, the files it selects, in path order and each once,
-// and returns everything they found, sorted. The first failure stops the run and no findings
-// are returned: a partial list would read as a verdict.
+// and returns everything they found, sorted. A lane that fails is run no further, so a tool that
+// hangs is waited for once; the other lanes run, and what was found comes back with an
+// *Incomplete error, which says the findings are not all there are.
 func Run(lanes []Lane, files []string) ([]finding.Finding, error) {
 	return run(lanes, files, false)
 }
@@ -78,6 +79,7 @@ func run(lanes []Lane, files []string, wholeProject bool) ([]finding.Finding, er
 	ordered = slices.Compact(ordered)
 
 	var all []finding.Finding
+	var failures []*LaneError
 	for _, lane := range lanes {
 		targets := slices.DeleteFunc(slices.Clone(ordered), func(file string) bool { return !lane.Selects(file) })
 		if wholeProject && lane.Subject != "" && !slices.Contains(targets, lane.Subject) {
@@ -87,15 +89,40 @@ func run(lanes []Lane, files []string, wholeProject bool) ([]finding.Finding, er
 		for _, file := range targets {
 			found, err := lane.Run(file)
 			if err != nil {
-				return nil, &LaneError{Lane: lane.Name, Path: file, Err: err}
+				failures = append(failures, &LaneError{Lane: lane.Name, Path: file, Err: err})
+
+				break
 			}
 			all = append(all, found...)
 		}
 	}
 	finding.Sort(all)
+	if len(failures) > 0 {
+		return all, &Incomplete{Failures: failures}
+	}
 
 	return all, nil
 }
+
+// Incomplete is a run in which at least one lane failed.
+type Incomplete struct {
+	// Failures are the lanes that failed, in the order they ran; there is at least one.
+	Failures []*LaneError
+}
+
+// Error names every failure, each on the one line.
+func (e *Incomplete) Error() string {
+	messages := make([]string, len(e.Failures))
+	for i, failure := range e.Failures {
+		messages[i] = failure.Error()
+	}
+
+	return strings.Join(messages, "; ")
+}
+
+// Unwrap is the first failure alone: it classifies the run, so which exit a failing run has does
+// not depend on what the lanes after it did.
+func (e *Incomplete) Unwrap() error { return e.Failures[0] }
 
 func validate(lanes []Lane) error {
 	seen := map[string]bool{}
