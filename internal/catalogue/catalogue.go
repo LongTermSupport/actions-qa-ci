@@ -126,6 +126,12 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Covers:  check.Workflows,
 		},
 		{
+			Name:    "eventConcurrencyKey",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckEventConcurrencyKey,
+			Covers:  check.Workflows,
+		},
+		{
 			Name:    "workflowRunFanout",
 			Selects: check.IsWorkflow,
 			Run:     firstparty.CheckWorkflowRunFanout,

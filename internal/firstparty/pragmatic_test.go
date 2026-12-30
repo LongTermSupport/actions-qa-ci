@@ -156,13 +156,14 @@ const oneJob = "jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run
 
 func everything(string) bool { return true }
 
-// triggerRules are the four checks, by identifier.
+// triggerRules are the five checks, by identifier.
 func triggerRules() map[string]func(string) ([]finding.Finding, error) {
 	return map[string]func(string) ([]finding.Finding, error){
-		firstparty.DocsOnlyPush:      firstparty.CheckDocsOnlyPush(everything),
-		firstparty.PushConcurrency:   firstparty.CheckPushConcurrency,
-		firstparty.WorkflowRunFanout: firstparty.CheckWorkflowRunFanout,
-		firstparty.ScheduleBudget:    firstparty.CheckScheduleBudget(everything),
+		firstparty.EventConcurrencyKey: firstparty.CheckEventConcurrencyKey,
+		firstparty.DocsOnlyPush:        firstparty.CheckDocsOnlyPush(everything),
+		firstparty.PushConcurrency:     firstparty.CheckPushConcurrency,
+		firstparty.WorkflowRunFanout:   firstparty.CheckWorkflowRunFanout,
+		firstparty.ScheduleBudget:      firstparty.CheckScheduleBudget(everything),
 	}
 }
 
