@@ -3,11 +3,13 @@ package cli_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/LongTermSupport/actions-qa-ci/internal/check"
 	"github.com/LongTermSupport/actions-qa-ci/internal/cli"
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
 	"github.com/LongTermSupport/actions-qa-ci/internal/registry"
@@ -117,6 +119,23 @@ func TestRulePrintsOnlyTheNamedRulesFindings(t *testing.T) {
 	}
 	if !strings.Contains(got.stderr, lintCoverage) {
 		t.Errorf("stderr should name the identifier the rule was not entitled to report:\n%s", got.stderr)
+	}
+}
+
+// As under check, a rule that cannot reach a verdict is exit 4, not a failure of the toolchain.
+func TestRuleReportsARuleWithNoVerdictAsNoVerdict(t *testing.T) {
+	path := inWorkdir(t)
+	env := harnessEnv(t, func(string) ([]finding.Finding, error) {
+		return nil, fmt.Errorf("%w: big.yml is too large", check.ErrNotAnalysable)
+	})
+
+	got := runWith(t, env, "rule", templateDrift, path)
+
+	if got.code != cli.ExitNoVerdict || got.stdout != "" {
+		t.Errorf("exit %d, stdout %q", got.code, got.stdout)
+	}
+	if !strings.Contains(got.stderr, "no verdict") || !strings.Contains(got.stderr, "big.yml is too large") {
+		t.Errorf("stderr should say there is no verdict and why:\n%s", got.stderr)
 	}
 }
 
