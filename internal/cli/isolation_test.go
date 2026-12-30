@@ -162,7 +162,7 @@ func TestOnlyTheLaneThatRunsAThirdPartyBackendIsIsolated(t *testing.T) {
 		isolated[lane.Name] = lane.Isolated
 	}
 
-	if len(isolated) != 18 ||!isolated["actionlint"] {
+	if len(isolated) != 18 || !isolated["actionlint"] {
 		t.Errorf("isolated lanes = %v; actionlint runs a third-party parser and is isolated", isolated)
 	}
 	// zizmor is a process of its own that its lane watches, so it is not run in a second one.
