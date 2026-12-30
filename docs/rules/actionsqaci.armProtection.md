@@ -17,7 +17,8 @@ judged three ways:
 - Every required check is one some job reports. A required name that no job of a pull request
   workflow produces never appears, so a merge waits for ever: one finding at the record's path. A
   check of a called workflow is named after the calling job and its own, `go-qa / go-qa (ubuntu-24.04)`,
-  and is taken to be produced by a job that calls a workflow and whose name starts the context.
+  and is taken to be produced by a job that calls a workflow and whose name starts the context (a
+  matrix job's name as GitHub gives it, `go-qa (a) / ...`).
 
 A matrix job whose name holds no expression (or that has none) is named as GitHub names it, its
 values after it: `test (ubuntu-24.04-arm)`.

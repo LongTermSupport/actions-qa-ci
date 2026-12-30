@@ -2,6 +2,7 @@ package firstparty
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,22 +17,17 @@ const maxJobName = 100
 
 // legName is the name GitHub gives the i-th combination of a matrix job called name: the values of
 // the matrix's own keys in their order, a mapping's or a list's leaf by leaf, and not those an
-// include added; a combination an include entry made by itself is named from all of the entry. The
-// second result is false when a value is not known.
+// include added; a combination an include entry made by itself is named from all of the entry, the
+// values of the matrix's keys first and then the rest, each in the entry's order
+// (MatrixInclude.GetUnmatchedVectors). The second result is false when a value is not known.
 func legName(name string, matrix *yaml.Node, expanded legs, i int) (string, bool) {
-	var keys []*yaml.Node
+	keys := matrixKeys(matrix)
 	if own := i - (len(expanded.combinations) - len(expanded.entries)); own >= 0 {
-		keys = expanded.entries[own].Content
-	} else if matrix = resolve(matrix); matrix.Kind == yaml.MappingNode {
-		keys = matrix.Content
+		keys = entryKeys(expanded.entries[own], keys)
 	}
 
 	var values []string
-	for k := 0; k+1 < len(keys); k += 2 {
-		key := keys[k].Value
-		if key == "include" || key == "exclude" {
-			continue
-		}
+	for _, key := range keys {
 		if !appendValues(&values, expanded.combinations[i].lookup([]string{key})) {
 			return "", false
 		}
@@ -44,6 +40,37 @@ func legName(name string, matrix *yaml.Node, expanded legs, i int) (string, bool
 	}
 
 	return name, true
+}
+
+// matrixKeys are the keys of a matrix that have values of their own, in their order.
+func matrixKeys(matrix *yaml.Node) []string {
+	var keys []string
+	if matrix = resolve(matrix); matrix.Kind != yaml.MappingNode {
+		return keys
+	}
+	for i := 0; i+1 < len(matrix.Content); i += 2 {
+		if key := matrix.Content[i].Value; key != "include" && key != "exclude" {
+			keys = append(keys, key)
+		}
+	}
+
+	return keys
+}
+
+// entryKeys are the keys of an include entry, those the matrix has first. GitHub compares the
+// names without regard to case.
+func entryKeys(include *yaml.Node, matrix []string) []string {
+	var own, extra []string
+	for i := 0; i+1 < len(include.Content); i += 2 {
+		key := include.Content[i].Value
+		if slices.ContainsFunc(matrix, func(name string) bool { return strings.EqualFold(name, key) }) {
+			own = append(own, key)
+		} else {
+			extra = append(extra, key)
+		}
+	}
+
+	return append(own, extra...)
 }
 
 // appendValues adds what a matrix value contributes to a job's name.
