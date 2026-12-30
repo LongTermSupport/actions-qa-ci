@@ -66,6 +66,8 @@ type document struct {
 	DocsOnly       *docsOnlyDocument       `yaml:"docsOnly"`
 	ScheduleBudget *scheduleBudgetDocument `yaml:"scheduleBudget"`
 	FullRun        *fullRunDocument        `yaml:"fullRun"`
+
+	ArtefactRetention []*RetentionEntry `yaml:"artefactRetention"`
 }
 
 // maxSize bounds a record: a file a person wrote is nowhere near it.
@@ -89,6 +91,9 @@ type Record struct {
 	ScheduleBudget ScheduleBudget `yaml:"-"`
 	// FullRun says when a QA workflow runs its full suite, for actionsqaci.scopedRun.
 	FullRun FullRun `yaml:"-"`
+	// ArtefactRetention says which jobs keep artefacts longer than the standard, and why, for
+	// actionsqaci.artefactRetention.
+	ArtefactRetention []RetentionEntry `yaml:"-"`
 }
 
 // Template is a source file and the copies of it the project keeps, each of which has to be
@@ -207,6 +212,10 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 		return nil, invalid(fmt.Sprintf("cannot match %d fullRun indivisible entries to their %d lines", doc.FullRun.writtenIndivisible(), len(layout.indivisibleLines)))
 	}
 
+	if len(layout.retentionLines) != len(doc.ArtefactRetention) {
+		return nil, invalid(fmt.Sprintf("cannot match %d artefactRetention entries to their %d lines", len(doc.ArtefactRetention), len(layout.retentionLines)))
+	}
+
 	rec := &Record{
 		Version:        doc.Version,
 		Exceptions:     make([]Exception, 0, len(doc.Exceptions)),
@@ -225,6 +234,9 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 	docsOnly, nullEntries := docsOnlyFrom(doc.DocsOnly, layout.docsOnlyInputLines, layout.docsOnlyExemptLines)
 	rec.DocsOnly = docsOnly
 	faults = append(faults, nullEntries...)
+	retention, nullRetention := retentionFrom(doc.ArtefactRetention, layout.retentionLines)
+	rec.ArtefactRetention = retention
+	faults = append(faults, nullRetention...)
 	if layout.versionTag != "" && layout.versionTag != "!!int" && layout.versionTag != "!!str" {
 		faults = append(faults, fmt.Sprintf("version must be a whole number or text, not %s", layout.versionTag))
 	}
@@ -316,6 +328,8 @@ type layout struct {
 	fullRunWritten bool
 	// indivisibleLines are the lines of the entries of fullRun.indivisible.
 	indivisibleLines []int
+	// retentionLines are the lines of the entries of artefactRetention.
+	retentionLines []int
 }
 
 // writtenCopies is the number of entries in a template's copies list as written, or -1.
@@ -351,6 +365,13 @@ func readLayout(data []byte) (layout, error) {
 		case "version":
 			if top[i+1].Kind == yaml.ScalarNode {
 				found.versionTag = top[i+1].ShortTag()
+			}
+		case "artefactRetention":
+			if top[i+1].Kind != yaml.SequenceNode {
+				continue
+			}
+			for _, item := range top[i+1].Content {
+				found.retentionLines = append(found.retentionLines, item.Line)
 			}
 		case "scheduleBudget":
 			found.scheduleBudgetWritten = true
@@ -452,6 +473,7 @@ func (r *Record) faults(known func(id string) bool) []string {
 	faults = append(faults, requiredCheckFaults(r.RequiredChecks)...)
 	faults = append(faults, triggerFaults(r.DocsOnly, r.ScheduleBudget)...)
 	faults = append(faults, fullRunFaults(r.FullRun)...)
+	faults = append(faults, retentionFaults(r.ArtefactRetention)...)
 
 	for i, e := range r.Exceptions {
 		if e.null {

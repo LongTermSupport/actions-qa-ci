@@ -24,7 +24,7 @@ const (
 func Rules(known func(id string) bool) []registry.Rule {
 	rules := []registry.Rule{{
 		ID:      UnjustifiedException,
-		Summary: "Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job a reason, none of them generic",
+		Summary: "Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job and long artefact retention a reason, none of them generic",
 		Check:   CheckRecord(known),
 	}, {
 		// Reported by `check` when it has run every lane over every file: an exception can be
@@ -51,6 +51,10 @@ func Rules(known func(id string) bool) []registry.Rule {
 		ID:      SingleDocument,
 		Summary: "A workflow or action file holds one YAML document, so that nothing in it is left unanalysed",
 		Check:   CheckSingleDocument,
+	}, {
+		ID:      ArtefactRetention,
+		Summary: "An uploaded build artefact is kept for one or two days, written on the step, unless the project record says why longer",
+		Check:   CheckArtefactRetention(known),
 	}, lintCoverageRule(known), arm64RunnerRule(), armProtectionRule()}
 	return append(rules, TriggerRules(known)...)
 }
@@ -122,6 +126,15 @@ func CheckRecord(known func(id string) bool) func(path string) ([]finding.Findin
 		for i, j := range rec.FullRun.Indivisible {
 			for _, fault := range j.Faults() {
 				f, err := newFinding(UnjustifiedException, path, max(j.Line, 1), 1, fmt.Sprintf("%s of fullRun indivisible entry %d (job %s of %s) %s", fault.Field, i+1, j.Job, j.Workflow, fault.Reason))
+				if err != nil {
+					return nil, err
+				}
+				found = append(found, f)
+			}
+		}
+		for i, e := range rec.ArtefactRetention {
+			for _, fault := range e.Faults() {
+				f, err := newFinding(UnjustifiedException, path, max(e.Line, 1), 1, fmt.Sprintf("%s of artefactRetention entry %d (%s) %s", fault.Field, i+1, e.Path, fault.Reason))
 				if err != nil {
 					return nil, err
 				}
