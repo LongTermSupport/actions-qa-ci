@@ -23,6 +23,8 @@
 
 - `shellcheck` moves from v0.11.0 to v0.12.0.
 - `zizmor` moves from 1.32.0 to 1.33.1.
+- The rule `actionsqaci.actionlint.credentials` is gone. A project record that names it is now
+  invalid; name `actionsqaci.zizmor.hardcoded-container-credentials` instead.
 - The composite action no longer adds `actions-qa` to `PATH` for the calling job's later steps; it
   runs the program it installed by its full path. A step that called `actions-qa` after the action
   has to install it with the release's `install.sh`.
@@ -299,7 +301,7 @@
   integration workflow.
 - The `rules [--json]` and `rule-doc <id>` commands, the rule registry, and the generated
   identifier index under `docs/rules/` with a self-audit that every rule has a complete page.
-- The actionlint backend, compiled in as a library: fifteen rules,
+- The actionlint backend, compiled in as a library: sixteen rules,
   `actionsqaci.actionlint.<kind>`, each with a page stating the correct construction and a red
   and a green fixture. The project's own actionlint configuration is deliberately not applied.
 - ShellCheck on the `bash` and `sh` scripts in `run:` steps, through actionlint:
