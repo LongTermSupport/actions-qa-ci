@@ -147,7 +147,11 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 			}
 			subject := fmt.Sprintf("job %s runs steps and does not run on arm64", id)
 			if one.file != "" {
-				subject = fmt.Sprintf("job %s calls %s, whose job %s runs steps and does not run on arm64 as called", id, one.file, one.id)
+				through := ""
+				if one.via != "" {
+					through = " through " + strings.TrimSuffix(one.via, "/")
+				}
+				subject = fmt.Sprintf("job %s calls %s%s, whose job %s runs steps and does not run on arm64 as called", id, one.file, through, one.id)
 			}
 			message := subject + ", so what it builds or tests is never tried there. Run it on arm64 as well, for example strategy: {matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}} with runs-on: ${{ matrix.runner }}"
 			switch {
