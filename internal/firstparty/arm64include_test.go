@@ -40,6 +40,13 @@ func TestArm64RunnerIncludeOverwritesAndNumberForms(t *testing.T) {
 		// A string compared with a number converts by the expression rules, not by YAML's.
 		"a string the expression rules do not read as infinity": {excluding("'.inf'", ".inf"), 0},
 		"a string they read as infinity":                        {excluding("'Infinity'", ".inf"), 1},
+		"infinity whatever its case":                            {excluding("'INFINITY'", ".inf"), 1},
+		"a string they read as minus infinity":                  {excluding("'-Infinity'", "-.inf"), 1},
+		// GitHub reads 0x and 0o in 32 bits, with a sign.
+		"a hexadecimal string wider than 32 bits":   {excluding("'0x100000001'", "4294967297"), 0},
+		"a hexadecimal string with the top bit set": {excluding("'0xFFFFFFFF'", "-1"), 1},
+		// A decimal too large to hold is infinity, not a string.
+		"two numbers too large to hold": {excluding("1e999", "1e1000"), 1},
 	}
 
 	for name, c := range cases {
