@@ -60,8 +60,9 @@ the project asked for and nobody could check.
 
 The check reads the repository's own index, so it covers the files `git` tracks and no others: a
 file that is not yet added is not seen, and a link, a submodule or a file deleted from the work
-tree has nothing to look at. A file over 1 MiB, or that is not valid YAML, is not examined and
-counts as neither shape. An index this build cannot read completely (a split or sparse index, one
+tree has nothing to look at. A file that is not valid YAML counts as neither shape. A file that
+is there but cannot be opened, or is over 16 MiB, is no verdict (exit 4), unless
+`analyse.unanalysed` names it. An index this build cannot read completely (a split or sparse index, one
 of a repository that does not use SHA-1) is exit 3 and not a clean result.
 
 ## Hazard

@@ -4,9 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"go.yaml.in/yaml/v4"
 
@@ -82,17 +85,25 @@ func CheckLintCoverage(known func(id string) bool) func(recordFile string) ([]fi
 			if !entry.IsRegular() || !examined(entry.Path) || slices.Contains(analysed, entry.Path) {
 				continue
 			}
-			data, problem, err := readTemplateFile(root, entry.Path)
+			if check.IsWorkflow(entry.Path) || check.IsActionFile(entry.Path) {
+				continue // the default set, which the lanes read
+			}
+			there, err := plainFile(entry.Path)
 			if err != nil {
 				return nil, err
 			}
-			if problem != "" {
-				continue // missing, not a plain file, or too large: nothing there to examine
+			if !there {
+				continue // deleted from the work tree, or a link: nothing there to examine
 			}
-
-			kind, line := shapeOf(entry.Path, data)
-			if kind == shapeNone || check.IsWorkflow(entry.Path) || check.IsActionFile(entry.Path) {
-				continue
+			data, problem, err := readUpTo(root, entry.Path, maxExaminedSize)
+			if err != nil {
+				return nil, err
+			}
+			kind, line := shapeNone, 0
+			if problem == "" {
+				if kind, line = shapeOf(entry.Path, data); kind == shapeNone {
+					continue
+				}
 			}
 
 			excused := false
@@ -103,6 +114,9 @@ func CheckLintCoverage(known func(id string) bool) func(recordFile string) ([]fi
 			}
 			if excused {
 				continue
+			}
+			if problem != "" {
+				return nil, fmt.Errorf("%w: %s %s, so whether it is a workflow or an action is unknown: declare it under analyse.unanalysed if it is neither", check.ErrNotAnalysable, finding.Escape(entry.Path), problem)
 			}
 
 			f, err := uncoveredFinding(entry.Path, kind, line)
@@ -127,6 +141,26 @@ func CheckLintCoverage(known func(id string) bool) func(recordFile string) ([]fi
 
 		return found, nil
 	}
+}
+
+// maxExaminedSize bounds what is read to find its shape. It is far above maxTemplateSize because
+// a YAML file of a few MiB, a lock file say, is ordinary.
+const maxExaminedSize = 16 << 20
+
+// plainFile says whether a tracked path is a plain file in the work tree. A path that is gone, or
+// is something else, has nothing to examine; any other failure to look is left to the reader.
+func plainFile(name string) (bool, error) {
+	info, err := os.Lstat(filepath.FromSlash(name))
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return false, nil
+	case errors.Is(err, fs.ErrPermission):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("%w: cannot look at %s: %w", check.ErrNotAnalysable, finding.Escape(name), err)
+	}
+
+	return info.Mode().IsRegular(), nil
 }
 
 // examined says whether a tracked path is one that might be a workflow or an action: a YAML file.

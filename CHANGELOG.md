@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `actionsqaci.lintCoverage` reads a tracked YAML file up to 16 MiB (was 1 MiB), so a larger
+  workflow-shaped file is now reported. A file over that, or one that cannot be opened, is now no
+  verdict (exit 4) where it passed, unless `analyse.unanalysed` names it.
 - `actionsqaci.arm64Runner` converts a string compared with a number as a GitHub expression does:
   `'Infinity'` is infinity and `'.inf'` is no number. A job may newly be reported, or newly pass.
 - It reads `0x` and `0o` numbers in 32 bits with a sign, and a decimal too large to hold as
