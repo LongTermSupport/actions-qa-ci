@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -24,6 +25,10 @@ const (
 	NativeSuppressionConfig = finding.ToolPrefix + ".nativeSuppressionConfig"
 )
 
+// shellcheckTool is the one tool that reads its directive in the script YAML decodes; the others
+// read the comments of the file.
+const shellcheckTool = "ShellCheck"
+
 // inlineForms are the comments with which a tool is told to leave a finding out, in the place
 // the finding is about. Matching is not case sensitive and ignores the spaces around the colon,
 // so a spelling the tool reads cannot slip past.
@@ -33,7 +38,7 @@ var inlineForms = []struct {
 }{
 	{"zizmor", regexp.MustCompile(`(?i)#\s*zizmor\s*:\s*ignore\b`)},
 	{"ratchet", regexp.MustCompile(`(?i)#\s*ratchet\s*:\s*exclude\b`)},
-	{"ShellCheck", regexp.MustCompile(`(?i)#\s*shellcheck\b[^\n]*?\bdisable\s*=`)},
+	{shellcheckTool, regexp.MustCompile(`(?i)#\s*shellcheck\b[^\n]*?\bdisable\s*=`)},
 }
 
 // CheckInlineSuppression is the check on one workflow or action file: a finding for each
@@ -46,21 +51,113 @@ func CheckInlineSuppression(file string) ([]finding.Finding, error) {
 	}
 
 	var found []finding.Finding
+	report := func(tool string, line, col int) error {
+		message := fmt.Sprintf("a %s comment leaves a finding out with no recorded justification; remove it, and if the finding is accepted put an exception in .github/actions-qa-ci.yml", tool)
+		f, err := newFinding(InlineSuppression, file, line, col, message)
+		if err != nil {
+			return err
+		}
+		found = append(found, f)
+
+		return nil
+	}
+
+	shellcheckLines := map[int]bool{}
 	for number, line := range yamlLines(string(data)) {
 		for _, form := range inlineForms {
 			for _, at := range form.pattern.FindAllStringIndex(line, -1) {
-				message := fmt.Sprintf("a %s comment leaves a finding out with no recorded justification; remove it, and if the finding is accepted put an exception in .github/actions-qa-ci.yml", form.tool)
-				f, err := newFinding(InlineSuppression, file, number+1, utf8.RuneCountInString(line[:at[0]])+1, message)
-				if err != nil {
+				if form.tool == shellcheckTool {
+					shellcheckLines[number+1] = true
+				}
+				if err := report(form.tool, number+1, utf8.RuneCountInString(line[:at[0]])+1); err != nil {
 					return nil, err
 				}
-				found = append(found, f)
+			}
+		}
+	}
+
+	for _, script := range decodedDirectives(data) {
+		reported := false
+		for line := range shellcheckLines {
+			reported = reported || (line >= script.node.Line && line < script.end)
+		}
+		if !reported {
+			if err := report(shellcheckTool, script.node.Line, script.node.Column); err != nil {
+				return nil, err
 			}
 		}
 	}
 	finding.Sort(found)
 
 	return found, nil
+}
+
+// scriptNode is the value of a run key, and the line on which what follows it in the file starts.
+type scriptNode struct {
+	node *yaml.Node
+	end  int
+}
+
+// decodedDirectives are the run values that hold a ShellCheck directive once YAML has decoded
+// them, which is the text ShellCheck reads: an escape or a fold can make one that no line of the
+// file spells. A file that is not YAML gives those of the documents before the fault; the fault
+// itself is actionlint's to report.
+func decodedDirectives(data []byte) []scriptNode {
+	var scripts []*yaml.Node
+	var lines []int
+	seen := map[*yaml.Node]bool{}
+
+	var walk func(node *yaml.Node)
+	walk = func(node *yaml.Node) {
+		lines = append(lines, node.Line)
+		if node.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				value := resolve(node.Content[i+1])
+				if node.Content[i].Value == "run" && value.Kind == yaml.ScalarNode && !seen[value] && holdsDirective(value.Value) {
+					seen[value] = true
+					scripts = append(scripts, value)
+				}
+			}
+		}
+		for _, child := range node.Content {
+			walk(child)
+		}
+	}
+
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	for {
+		var document yaml.Node
+		if err := decoder.Decode(&document); err != nil {
+			break
+		}
+		walk(&document)
+	}
+
+	found := make([]scriptNode, 0, len(scripts))
+	for _, script := range scripts {
+		end := math.MaxInt
+		for _, line := range lines {
+			if line > script.Line {
+				end = min(end, line)
+			}
+		}
+		found = append(found, scriptNode{node: script, end: end})
+	}
+
+	return found
+}
+
+// holdsDirective says whether a line of a script is a ShellCheck directive that disables.
+func holdsDirective(script string) bool {
+	for _, line := range strings.Split(script, "\n") {
+		for _, form := range inlineForms {
+			if form.tool == shellcheckTool && form.pattern.MatchString(line) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // yamlLines splits text into the lines the YAML reader counts: a line feed, a carriage return,
