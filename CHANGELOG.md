@@ -6,6 +6,10 @@
 
 - `actionsqaci.inlineSuppression` finds a ShellCheck directive that a `run:` value holds only
   once YAML decodes it (an escape, or two folded lines), which ShellCheck obeyed unreported.
+  Such a repository can newly fail.
+- `actionsqaci.agentSummaryCurrent` no longer takes a file whose markers are indented, or have
+  space or a byte order mark around them, for one with no generated region; such a repository can
+  newly fail, and `rules --write-agent-summary` refuses the file instead of adding a second region.
 - `actionsqaci.requiredChecks` no longer passes a required check whose workflow's `pull_request`
   trigger does not start for every pull request to the branch (a `branches`, `branches-ignore`,
   `paths`, `paths-ignore` or `types` filter). Such a repository can newly fail. A default branch

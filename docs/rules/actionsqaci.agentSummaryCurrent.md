@@ -10,7 +10,8 @@ project record narrows beside each, between the lines `<!-- actions-qa-ci:begin 
 repository root that has such a region, the region has to be the one the command would write now.
 A finding is reported at the begin marker of a region that differs, and at the top of a file whose
 markers do not form exactly one region (a begin without an end, two regions, an end before the
-begin).
+begin). In a file with no exact marker, a line that is a marker but for spaces, tabs or a byte
+order mark around it is a finding too, and `--write-agent-summary` refuses the file.
 
 A file with no region is the project's own and is not looked at: a project that does not use the
 summary is not asked to. A file that is absent, or is a symbolic link (the file behind a link is
