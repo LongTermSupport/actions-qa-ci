@@ -7,8 +7,9 @@ reported, at the first later document that holds something, and so is anything a
 that does not parse. A leading `---`, and a trailing `---` or `...` followed by nothing, a comment
 or a null, is not a second document.
 
-A file whose first document does not parse is reported by
-`actionsqaci.actionlint.syntax-check`, not here.
+A parser can give up on what follows the first document before it has read that one, so a file
+that does not parse at all is reported here too, unless it is a workflow, which
+`actionsqaci.actionlint.syntax-check` reports.
 
 ## Hazard
 
