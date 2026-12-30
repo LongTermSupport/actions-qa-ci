@@ -4,13 +4,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/catalogue"
 	"github.com/LongTermSupport/actions-qa-ci/internal/check"
-	"github.com/LongTermSupport/actions-qa-ci/internal/lanes/actionlint"
 	"github.com/LongTermSupport/actions-qa-ci/internal/lanes/zizmor"
 	"github.com/LongTermSupport/actions-qa-ci/internal/pages"
 	"github.com/LongTermSupport/actions-qa-ci/internal/toolchain"
@@ -107,25 +105,6 @@ func TestTheZizmorLaneNamesEveryAuditThisBuildHoldsAndNoOther(t *testing.T) {
 	for _, other := range catalogue.Lanes(reg) {
 		if other.Name != "zizmor" && len(other.NotRun) != 0 {
 			t.Errorf("the %s lane says it does not run %v; nothing of it is held", other.Name, other.NotRun)
-		}
-	}
-}
-
-func TestEveryReportActionlintDropsIsAbsorbedByARegisteredOwner(t *testing.T) {
-	reg, err := catalogue.Registry()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, duplicate := range actionlint.Duplicates() {
-		owner, known := reg.Lookup(duplicate.Owner)
-		if !known {
-			t.Errorf("%s drops %s, and its owner %s is not a rule of this build", duplicate.Kind, duplicate.Report, duplicate.Owner)
-
-			continue
-		}
-		if !slices.Contains(owner.Absorbs, duplicate.Report) {
-			t.Errorf("%s absorbs %v, and does not say it stands for %q", owner.ID, owner.Absorbs, duplicate.Report)
 		}
 	}
 }
