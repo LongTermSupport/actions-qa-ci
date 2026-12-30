@@ -151,6 +151,7 @@ its page offline.
 - `actionsqaci.staleException` — Every exception in the project record matches a finding in a full run
 - `actionsqaci.templateDrift` — Each declared copy of a template is byte-identical to its source, and a missing source or copy is a finding
 - `actionsqaci.unjustifiedException` — Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job and long artefact retention a reason, none of them generic
+- `actionsqaci.versionPin` — A full X.Y.Z version in the project record is the version of the program that checks it
 - `actionsqaci.workflowRunFanout` — A job started by workflow_run gates on an allowlist of the watched run's conclusions, so a cancelled run starts nothing
 
 <!-- actions-qa-ci:end -->

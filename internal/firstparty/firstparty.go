@@ -5,6 +5,7 @@ package firstparty
 import (
 	"fmt"
 
+	actionsqaci "github.com/LongTermSupport/actions-qa-ci"
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 	"github.com/LongTermSupport/actions-qa-ci/internal/registry"
@@ -55,6 +56,10 @@ func Rules(known func(id string) bool) []registry.Rule {
 		ID:      ArtefactRetention,
 		Summary: "An uploaded build artefact is kept for one or two days, written on the step, unless the project record says why longer",
 		Check:   CheckArtefactRetention(known),
+	}, {
+		ID:      VersionPin,
+		Summary: "A full X.Y.Z version in the project record is the version of the program that checks it",
+		Check:   CheckVersionPin(known, actionsqaci.Version),
 	}, lintCoverageRule(known), arm64RunnerRule(), armProtectionRule()}
 	return append(rules, TriggerRules(known)...)
 }

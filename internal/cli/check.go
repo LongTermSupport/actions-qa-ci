@@ -168,7 +168,7 @@ func runCheck(env Env, arguments checkArguments, stdout, stderr io.Writer) int {
 		}
 		found = applied.Findings
 		if fullRun(arguments) {
-			found = append(found, exceptions.Stale(rec, judgeable(rec, applied.Matched, arguments.online))...)
+			found = append(found, exceptions.Stale(rec, judgeable(rec, applied.Matched, arguments.online, env.Version))...)
 		}
 	}
 
@@ -182,6 +182,11 @@ func runCheck(env Env, arguments checkArguments, stdout, stderr io.Writer) int {
 	}
 	if fullRun(arguments) && !arguments.online {
 		if err := noteOffline(rec, stderr); err != nil {
+			return fault(stderr, fmt.Errorf("cannot write output: %w", err))
+		}
+	}
+	if slices.Contains(files, record.Path) && slices.ContainsFunc(lanes, func(l check.Lane) bool { return l.Name == versionPinLaneName }) {
+		if err := noteUncompared(rec, env.Version, stderr); err != nil {
 			return fault(stderr, fmt.Errorf("cannot write output: %w", err))
 		}
 	}

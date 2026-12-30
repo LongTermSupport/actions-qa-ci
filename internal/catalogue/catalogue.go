@@ -3,6 +3,7 @@
 package catalogue
 
 import (
+	actionsqaci "github.com/LongTermSupport/actions-qa-ci"
 	"github.com/LongTermSupport/actions-qa-ci/internal/check"
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
 	"github.com/LongTermSupport/actions-qa-ci/internal/lanes/actionlint"
@@ -126,6 +127,12 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Name:    "scopedRunRecord",
 			Selects: func(path string) bool { return path == record.Path },
 			Run:     firstparty.CheckScopedRun(known),
+		},
+		{
+			// A full version in the record is the version of the program that checks it.
+			Name:    "versionPin",
+			Selects: func(path string) bool { return path == record.Path },
+			Run:     firstparty.CheckVersionPin(known, actionsqaci.Version),
 		},
 		{
 			Name:    "pushConcurrency",

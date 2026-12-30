@@ -133,6 +133,8 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 		{"artefactRetention", ".github/actions-qa-ci.yml", false},
 		{"artefactRetentionRecord", ".github/actions-qa-ci.yml", true},
 		{"artefactRetentionRecord", ".github/workflows/ci.yml", false},
+		{"versionPin", ".github/actions-qa-ci.yml", true},
+		{"versionPin", ".github/workflows/ci.yml", false},
 		{"docsOnlyPush", ".github/workflows/ci.yml", true},
 		{"docsOnlyPush", ".github/actions-qa-ci.yml", false},
 		{"docsOnlyPush", "action.yml", false},
@@ -166,7 +168,7 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 			t.Errorf("lane %s selects %s = %v, want %v", c.lane, c.path, got, c.want)
 		}
 	}
-	if len(lanes) != 20 {
+	if len(lanes) != 21 {
 		t.Errorf("lanes = %d; a lane added here needs cases above", len(lanes))
 	}
 }

@@ -189,7 +189,9 @@ and a `hazard`, `scope` and `decision`. The loader refuses an unknown field, a d
 second document, an alias, anchor, merge key or explicit tag (a hand-written record has no use for
 them, and each is a way for a value to arrive from somewhere it is not written), a key that is
 not plain text, an identifier no defence has and a path that is not a plain file path inside the
-repository, and reports every fault at once. `actionsqaci.unjustifiedException` holds the three
+repository, and reports every fault at once. Where `version` is a full `X.Y.Z`,
+`actionsqaci.versionPin` reports a run by any other release; `version: 1` or another form is not
+compared. `actionsqaci.unjustifiedException` holds the three
 justification fields to a standard (see its page); `rule actionsqaci.unjustifiedException
 .github/actions-qa-ci.yml` runs it, and `check` runs it with the other lanes and applies the
 exceptions (see above). The checks on the record itself, `actionsqaci.unjustifiedException` and
