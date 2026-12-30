@@ -1,6 +1,7 @@
 package firstparty_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
@@ -52,5 +53,16 @@ func TestArm64RunnerReadsAMatrixAsGitHubDoes(t *testing.T) {
 		if len(got) != c.findings {
 			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
 		}
+	}
+}
+
+// A job with an arm64 leg whose failure is hidden says so, though an exclude may drop another.
+func TestArm64RunnerNamesAHiddenFailureBeforeADoubtfulExclude(t *testing.T) {
+	got := runRule(t, firstparty.CheckArm64Runner, map[string]string{workflow: "on: push\njobs:\n  test:\n    strategy:\n      matrix:\n" +
+		"        runner: [ubuntu-24.04-arm, windows-11-arm]\n        exclude:\n          - runner: ${{ vars.SKIP }}\n" +
+		"        include:\n          - runner: macos-15\n" +
+		"    runs-on: ${{ matrix.runner }}\n    continue-on-error: true\n    steps:\n      - run: make test\n"})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "failure there is hidden") {
+		t.Errorf("findings %v, want one that says the failure is hidden", got)
 	}
 }

@@ -95,12 +95,34 @@ type legs struct {
 // lookup is the value a matrix reference takes in a leg, or nil when the leg has no such key or
 // field, or the value is not known.
 func (l leg) lookup(path []string) *yaml.Node {
-	value := l[path[0]]
-	for _, field := range path[1:] {
-		_, value = entry(value, field)
+	value := l[l.name(path[0])]
+	for _, name := range path[1:] {
+		value = field(value, name)
 	}
 
 	return resolve(value)
+}
+
+// name is the name a leg holds a matrix key under, which GitHub reads without regard to case, or
+// the key itself when the leg does not have it.
+func (l leg) name(key string) string {
+	if _, exact := l[key]; exact {
+		return key
+	}
+	for _, name := range slices.Sorted(maps.Keys(l)) {
+		if strings.EqualFold(name, key) {
+			return name
+		}
+	}
+
+	return key
+}
+
+// get is the value of a matrix key, and whether the leg has the key.
+func (l leg) get(key string) (*yaml.Node, bool) {
+	value, present := l[l.name(key)]
+
+	return value, present
 }
 
 // CheckArm64Runner is the check on one workflow that a push, a pull request or a merge queue
@@ -154,10 +176,10 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 			}
 			message := subject + ", so what it builds or tests is never tried there. Run it on arm64 as well, for example strategy: {matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}} with runs-on: ${{ matrix.runner }}"
 			switch {
-			case one.mayBeExcluded:
-				message += ". A matrix exclude compares an expression this check does not resolve and may drop its arm64 combination, so it is not taken to run there"
 			case one.arm:
 				message += ". It does run on arm64, but its failure there is hidden: the job has continue-on-error, or no step of it beyond preparation (checkout, setup, cache, artifacts) runs code without continue-on-error, so it does not count"
+			case one.mayBeExcluded:
+				message += ". A matrix exclude compares an expression this check does not resolve and may drop its arm64 combination, so it is not taken to run there"
 			case !one.readable:
 				message += ". Its runner could not be read (an expression this check does not resolve), so it is not taken to be arm64"
 			}
@@ -275,7 +297,7 @@ func continues(node *yaml.Node, l leg, complete bool) bool {
 	if path == nil {
 		return true
 	}
-	if _, present := l[path[0]]; !present && len(path) == 1 {
+	if _, present := l.get(path[0]); !present && len(path) == 1 {
 		return !complete
 	}
 	resolved := l.lookup(path)
@@ -357,11 +379,11 @@ func listLabels(items []*yaml.Node, l leg) ([]string, bool) {
 		switch {
 		case value == nil:
 			return nil, false
-		case value.Kind == yaml.ScalarNode:
+		case value.Kind == yaml.ScalarNode && !unread(value):
 			labels = append(labels, value.Value)
 		case value.Kind == yaml.SequenceNode:
 			for _, inner := range value.Content {
-				if inner = resolve(inner); inner.Kind != yaml.ScalarNode {
+				if inner = resolve(inner); inner.Kind != yaml.ScalarNode || unread(inner) {
 					return nil, false
 				}
 				labels = append(labels, inner.Value)
@@ -461,30 +483,39 @@ func matrixLegs(job *yaml.Node) legs {
 // with a value that is not known, so where it went is not certain.
 func included(combinations []leg, include *yaml.Node, original []string) (bool, bool) {
 	added, certain := false, true
+	isOriginal := func(key string) bool {
+		return slices.ContainsFunc(original, func(name string) bool { return strings.EqualFold(name, key) })
+	}
 	for _, combination := range combinations {
-		fits := true
+		fits := matches
 		for i := 0; i+1 < len(include.Content); i += 2 {
 			key := include.Content[i].Value
-			if !slices.Contains(original, key) {
+			if !isOriginal(key) {
 				continue
 			}
-			if combination[key] == nil {
-				certain = false
-			}
-			if combination[key] == nil || !sameNode(combination[key], include.Content[i+1]) {
-				fits = false
-
-				break
+			value, present := combination.get(key)
+			switch {
+			case !present:
+				fits = differs
+			case value == nil:
+				fits = min(fits, doubtful)
+			default:
+				fits = min(fits, filterMatch(value, include.Content[i+1]))
 			}
 		}
-		if !fits {
+		certain = certain && fits != doubtful
+		if fits != matches {
 			continue
 		}
+		// An entry that fits adds the keys the matrix does not have; it changes no original one.
 		for i := 0; i+1 < len(include.Content); i += 2 {
-			combination[include.Content[i].Value] = include.Content[i+1]
+			if key := include.Content[i].Value; !isOriginal(key) {
+				combination[combination.name(key)] = include.Content[i+1]
+			}
 		}
 		added = true
 	}
+
 	return added, certain
 }
 
@@ -536,47 +567,23 @@ func excluded(combinations []leg, excludes *yaml.Node) ([]leg, bool) {
 // job is still judged, and is never taken to run on arm64.
 const maybeExcluded = ""
 
-// excludeMatches says whether an exclude entry matches a combination: every key it names has the
-// same value there. The second result is false when a value is not known. The third is true when
-// every key that can be compared agrees and another holds an unread expression on either side.
+// excludeMatches says whether an exclude entry matches a combination (filterMatch, over every key
+// it names). The second result is false when a value is not known. The third is true when the
+// entry may match, an unread expression deciding it.
 func excludeMatches(exclude *yaml.Node, combination leg) (bool, bool, bool) {
-	doubtful := false
+	result := matches
 	for i := 0; i+1 < len(exclude.Content); i += 2 {
-		value, present := combination[exclude.Content[i].Value]
+		value, present := combination.get(exclude.Content[i].Value)
 		switch {
 		case !present:
 			return false, true, false
 		case value == nil:
 			return false, false, false
-		case certainlyDiffer(value, exclude.Content[i+1]):
-			return false, true, false
-		case unread(value) || unread(exclude.Content[i+1]):
-			doubtful = true
 		}
+		result = min(result, filterMatch(value, exclude.Content[i+1]))
 	}
 
-	return !doubtful, true, doubtful
-}
-
-// certainlyDiffer says whether two values differ whatever their unread expressions stand for.
-func certainlyDiffer(a, b *yaml.Node) bool {
-	a, b = resolve(a), resolve(b)
-	isExpression := func(node *yaml.Node) bool { return node.Kind == yaml.ScalarNode && unread(node) }
-	switch {
-	case isExpression(a) || isExpression(b):
-		return false
-	case a.Kind != b.Kind || len(a.Content) != len(b.Content):
-		return true
-	case a.Kind == yaml.ScalarNode:
-		return a.Value != b.Value
-	}
-	for i := range a.Content {
-		if certainlyDiffer(a.Content[i], b.Content[i]) {
-			return true
-		}
-	}
-
-	return false
+	return result == matches, true, result == doubtful
 }
 
 // unread says whether a value holds an expression, so that what it compares equal to is not
@@ -588,23 +595,4 @@ func unread(node *yaml.Node) bool {
 	}
 
 	return slices.ContainsFunc(node.Content, unread)
-}
-
-// sameNode says whether two YAML values are equal: the same scalar text, or the same items or
-// entries in the same order.
-func sameNode(a, b *yaml.Node) bool {
-	a, b = resolve(a), resolve(b)
-	if a.Kind != b.Kind || len(a.Content) != len(b.Content) {
-		return false
-	}
-	if a.Kind == yaml.ScalarNode {
-		return a.Value == b.Value
-	}
-	for i := range a.Content {
-		if !sameNode(a.Content[i], b.Content[i]) {
-			return false
-		}
-	}
-
-	return true
 }

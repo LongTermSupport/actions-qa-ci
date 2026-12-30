@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **A job 0.7.1 passed may now be reported:** `actionsqaci.arm64Runner` matches a matrix
+  `exclude` or `include` entry as GitHub does (part of a mapping or list, keys in any order,
+  without regard to case, `1.2` equal to `1.20`). Before, it kept an arm64 combination that GitHub
+  drops. Matrix names are read without regard to case, and a label that is still an expression is
+  no longer read as a runner.
 - `actionsqaci.arm64Runner` no longer reports a job because of a matrix `exclude` that a literal
   field already rules out, though another field beside it holds an expression.
 - Its finding says when a matrix `exclude`, not the runner, is why a job is not taken to run on
