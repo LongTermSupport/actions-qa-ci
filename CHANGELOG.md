@@ -4,7 +4,8 @@
 
 ### Fixed
 
-- `actionsqaci.docsOnlyPush` and `actionsqaci.scopedRun` no longer read a negated group as the
+- `actionsqaci.docsOnlyPush`, and `actionsqaci.scopedRun` where it judges whether a job skips
+  documentation, no longer read a negated group as the
   comparison inside it: `!(scope != 'docs')` runs for documentation and is now reported. A negated
   group holding the gate's answer is taken to skip documentation only when it is one comparison
   that documentation fails, and a group that is compared is not. So a condition that does skip

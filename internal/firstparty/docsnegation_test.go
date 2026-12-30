@@ -5,19 +5,21 @@ import (
 	"testing"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
+	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
 
-// scopedRun reads the same conditions: a job whose if: is not the comparison it holds reads no scope.
+// scopedRun uses the same reading to judge a job declared indivisible: one that does not skip
+// documentation is none.
 func TestScopedRunReadsANegatedGroup(t *testing.T) {
-	unread := strings.Replace(greenScoped, "      - env:\n          SCOPE: ${{ needs.scope.outputs.scope }}\n        run: make test SCOPE=\"$SCOPE\"\n", "      - run: make test\n", 1)
-	for condition, findings := range map[string]int{
-		"needs.scope.outputs.scope == 'full'":     0,
-		"!!(needs.scope.outputs.scope != 'full')": 1,
+	for condition, reported := range map[string]bool{
+		"!(needs.scope.outputs.scope == 'docs')":  false,
+		"!!(needs.scope.outputs.scope != 'full')": true,
+		"!(needs.scope.outputs.scope != 'docs')":  true,
 	} {
-		text := unread + "  release:\n    needs: scope\n    if: ${{ " + condition + " }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: make release\n"
-		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text})
-		if len(got) != findings {
-			t.Errorf("%s: findings %v, want %d", condition, got, findings)
+		text := strings.Replace(installLane, "needs.scope.outputs.scope != 'docs'", condition, 1)
+		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text, record.Path: indivisibleRecord})
+		if (len(got) > 0) != reported {
+			t.Errorf("%s: findings %v, want reported = %v", condition, got, reported)
 		}
 	}
 }
