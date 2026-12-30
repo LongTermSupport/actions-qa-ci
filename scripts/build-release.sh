@@ -38,7 +38,8 @@ for platform in linux_amd64 linux_arm64; do
 	arch=${platform#linux_}
 	mkdir -p "$work/$platform/tools"
 	go run ./cmd/actions-qa-dev fetch --platform "$platform" "$work/$platform/tools"
-	CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$work/$platform/actions-qa" ./cmd/actions-qa
+	CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
+		-ldflags "-X github.com/LongTermSupport/actions-qa-ci.Version=$version" -o "$work/$platform/actions-qa" ./cmd/actions-qa
 	go run ./cmd/actions-qa-dev bundle --version "$version" --platform "$platform" \
 		--program "$work/$platform/actions-qa" --tools "$work/$platform/tools" \
 		--licences "$work/licences" --out "$work/$platform/release"

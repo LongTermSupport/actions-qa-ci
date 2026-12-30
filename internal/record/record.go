@@ -78,6 +78,8 @@ const maxSize = 1 << 20
 type Record struct {
 	// Version is the actions-qa-ci version the project pins.
 	Version string `yaml:"version"`
+	// VersionLine is where version is written in the record file.
+	VersionLine int `yaml:"-"`
 	// Analyse states which workflow-shaped files the project does not analyse.
 	Analyse Analyse `yaml:"analyse"`
 	// Templates declare the copies that have to stay byte-identical to a source.
@@ -218,6 +220,7 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 
 	rec := &Record{
 		Version:        doc.Version,
+		VersionLine:    layout.versionLine,
 		Exceptions:     make([]Exception, 0, len(doc.Exceptions)),
 		Templates:      make([]Template, 0, len(doc.Templates)),
 		RequiredChecks: make([]RequiredCheck, 0, len(doc.Required)),
@@ -322,6 +325,7 @@ type layout struct {
 	// tree can say that one was written.
 	templateCopies []int
 	versionTag     string
+	versionLine    int
 	// scheduleBudgetWritten says the scheduleBudget key is there, even with nothing under it.
 	scheduleBudgetWritten bool
 	// fullRunWritten says the fullRun key is there, even with nothing under it.
@@ -363,6 +367,7 @@ func readLayout(data []byte) (layout, error) {
 	for i := 0; i+1 < len(top); i += 2 {
 		switch top[i].Value {
 		case "version":
+			found.versionLine = top[i].Line
 			if top[i+1].Kind == yaml.ScalarNode {
 				found.versionTag = top[i+1].ShortTag()
 			}

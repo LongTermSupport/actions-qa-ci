@@ -96,7 +96,7 @@
     },
     {
       "id": "version-pin-not-checked",
-      "description": "actionsqaci.versionPin, the check that the project record's version equals the running program's, is not built: the program does not know its own release, and the composite action installs the release named by its VERSION file or its version input instead."
+      "description": "actionsqaci.versionPin compares only a full X.Y.Z record version (with or without a leading v). A whole number such as 1, or any other form, is not compared with the running program. A build that the release build did not stamp compares nothing and says so on standard error."
     },
     {
       "id": "conformance-reading-unconfirmed",
