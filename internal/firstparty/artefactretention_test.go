@@ -127,7 +127,7 @@ func TestArtefactRetentionEntriesAreHeldToShapeAndReason(t *testing.T) {
 	refused := map[string]string{
 		"two days need no entry": keeps(workflow, "build", "2", goodReason),
 		"a workflow with no job": keeps(workflow, "", "14", goodReason),
-		"neither kind of file":   keeps("src/x.yml", "build", "14", goodReason),
+		"neither kind of file":   keeps("src/x.txt", "build", "14", goodReason),
 		"an empty entry":         "version: 1\nartefactRetention:\n  -\n",
 		"listed twice":           keeps(workflow, "build", "14", goodReason) + "  - path: " + workflow + "\n    job: build\n    days: 30\n    reason: \"" + goodReason + "\"\n",
 		"days left out":          "version: 1\nartefactRetention:\n  - path: " + workflow + "\n    job: build\n    reason: \"" + goodReason + "\"\n",
