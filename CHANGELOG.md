@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.6 — 2026-12-30
+
 ### Fixed
 
 - `actionsqaci.inlineSuppression` finds a ShellCheck directive that a `run:` value holds only
