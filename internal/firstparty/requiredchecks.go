@@ -164,20 +164,23 @@ func startFilter(config *yaml.Node, branch string) string {
 		return ""
 	}
 
-	// The default branch is not named offline: it is taken to be main, as elsewhere here, and a
-	// branches filter that admits master is taken to mean a repository whose default it is.
-	names := []string{branch}
+	// The default branch is not named offline: it is taken to be main, as elsewhere here. A
+	// branches filter that names master itself is taken to mean a repository whose default it
+	// is; one that only happens to admit it, such as every branch but main, is not.
+	name := branch
 	if branch == record.DefaultBranch {
-		names = append(slices.Clone(defaultBranches), "master")
+		name = defaultBranches[0]
 	}
 	admitted := func(patterns []string) bool {
-		return slices.ContainsFunc(names, func(name string) bool { return ghfilter.Included(patterns, name) })
+		namesMaster := branch == record.DefaultBranch && slices.Contains(patterns, "master")
+
+		return ghfilter.Included(patterns, name) || (namesMaster && ghfilter.Included(patterns, "master"))
 	}
 
 	if patterns, ok := list(config, "branches"); ok && !admitted(patterns) {
 		return "branches"
 	}
-	if patterns, ok := list(config, "branches-ignore"); ok && ghfilter.Ignored(patterns, names[0]) {
+	if patterns, ok := list(config, "branches-ignore"); ok && ghfilter.Ignored(patterns, name) {
 		return "branches-ignore"
 	}
 	if patterns, ok := list(config, "paths"); ok && !slices.Equal(patterns, []string{"**"}) {

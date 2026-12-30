@@ -28,7 +28,7 @@ A requirement is a finding, reported at its entry in the record, when:
   has a `branches` or `branches-ignore` filter that leaves the branch out, a `paths` filter (other
   than `['**']`) or `paths-ignore`, or `types` without both `opened` and `synchronize`. Start it
   for every change and skip inside it. An entry naming no branch means `main` (a `branches` filter
-  admitting `master` also passes); name any other default branch in the entry;
+  that names `master` itself also passes); name any other default branch in the entry;
 - the job that carries the name has an expression in it (`${{ … }}`), so the check run is never
   called what the file says, or runs a `matrix`, so each of its check runs carries a suffix and the
   plain name is never one.
