@@ -42,10 +42,10 @@ type producedCheck struct {
 	arm  bool
 }
 
-// jobChecks are the check run names a step-running job reports, one for each leg of its matrix. The
-// second result is false when a name or a runner could not be read, so the checks of the job are not
-// known: a job with a matrix and no name of its own is one, since GitHub then builds the name from
-// the values.
+// jobChecks are the check run names a step-running job reports, one for each leg of its matrix:
+// its name with the matrix references replaced, or, when the name holds no expression, with the
+// leg's values after it (legName). The second result is false when a name or a runner could not be
+// read, so the checks of the job are not known.
 func jobChecks(id string, body *yaml.Node) ([]producedCheck, bool) {
 	template := id
 	if name := valueOf(body, "name"); name != nil && name.Kind == yaml.ScalarNode && name.ShortTag() != "!!null" {
@@ -53,16 +53,18 @@ func jobChecks(id string, body *yaml.Node) ([]producedCheck, bool) {
 	}
 	expanded := matrixLegs(body)
 	_, strategy := entry(body, "strategy")
-	if _, matrix := entry(strategy, "matrix"); matrix != nil && valueOf(body, "name") == nil {
-		return nil, false
-	}
+	_, matrix := entry(strategy, "matrix")
+	suffixed := matrix != nil && !strings.Contains(template, "${{")
 	if !expanded.complete || !expanded.includesKnown {
 		return nil, false
 	}
 
 	var checks []producedCheck
-	for _, l := range expanded.combinations {
+	for i, l := range expanded.combinations {
 		name, ok := expandName(template, l)
+		if suffixed {
+			name, ok = legName(template, matrix, expanded, i)
+		}
 		if !ok {
 			return nil, false
 		}
