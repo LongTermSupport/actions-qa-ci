@@ -11,7 +11,7 @@ import (
 
 const concurrencyLimits = "actionsqaci.zizmor.concurrency-limits"
 
-// justifiedConcurrency accepts the finding of concurrency-limits in cleanWorkflow.
+// justifiedConcurrency accepts the finding of concurrency-limits in unlimitedWorkflow.
 const justifiedConcurrency = "exceptions:\n" +
 	"  - id: " + concurrencyLimits + "\n" +
 	"    path: " + workflowPath + "\n" +
@@ -19,13 +19,26 @@ const justifiedConcurrency = "exceptions:\n" +
 	"    scope: \"Only this workflow, which runs once per push and is never queued behind another run of it\"\n" +
 	"    decision: https://github.com/LongTermSupport/php-qa-ci/issues/310\n"
 
+// unlimitedWorkflow states no concurrency, which is what the pinned zizmor's concurrency-limits
+// reports. It starts by hand, so that no rule about pushes judges it.
+const unlimitedWorkflow = `name: ci
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - run: echo hello
+`
+
 // enablingRepository is a repository of one workflow, which states no concurrency limit, and a
 // record made of the given text after its version.
 func enablingRepository(t *testing.T, record string) {
 	t.Helper()
 	t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
 
-	files := map[string]string{workflowPath: cleanWorkflow, ".github/actions-qa-ci.yml": "version: 1\n" + record}
+	files := map[string]string{workflowPath: unlimitedWorkflow, ".github/actions-qa-ci.yml": "version: 1\n" + record}
 	repository(t, files)
 	gitindextest.Write(t, ".", gitindextest.Files(workflowPath, ".github/actions-qa-ci.yml")...)
 }
