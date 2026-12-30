@@ -28,8 +28,10 @@ func TestArm64RunnerIncludeOverwritesAndNumberForms(t *testing.T) {
 			workflowOf("        target:\n          - {os: '${{ vars.OS }}', arch: x}\n        include:\n"+
 				"          - {target: {os: linux}, runner: "+arm+"}\n          - {target: {arch: x}, runner: ubuntu-24.04}\n", onRunner), 1},
 		"an include that may give a mapping the same value": {
-			workflowOf("        os: ['${{ vars.OS }}']\n        include:\n"+
-				"          - cfg: {runner: "+arm+"}\n          - {os: linux, cfg: {runner: "+arm+"}}\n", "    runs-on: ${{ matrix.cfg.runner }}\n"), 0},
+			// h is absent from the second entry's own leg, so only the original combination counts.
+			workflowOf("        os: ['${{ vars.OS }}']\n        h: [false]\n        include:\n"+
+				"          - cfg: {runner: "+arm+"}\n          - {os: linux, cfg: {runner: "+arm+"}}\n",
+				"    runs-on: ${{ matrix.cfg.runner }}\n    continue-on-error: ${{ matrix.h }}\n"), 0},
 		// GitHub reads 010 as ten, and 1_000 as a string.
 		"a number with a leading zero":     {excluding("010", "10"), 1},
 		"a number with an underscore":      {excluding("1000", "1_000"), 0},
