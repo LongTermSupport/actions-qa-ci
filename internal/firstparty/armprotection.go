@@ -44,36 +44,55 @@ type producedCheck struct {
 
 // jobChecks are the check run names a step-running job reports, one for each leg of its matrix. The
 // second result is false when a name or a runner could not be read, so the checks of the job are not
-// known: a job with a matrix and no name of its own is one, since GitHub then builds the name from
-// the values.
+// known.
 func jobChecks(id string, body *yaml.Node) ([]producedCheck, bool) {
-	template := id
-	if name := valueOf(body, "name"); name != nil && name.Kind == yaml.ScalarNode && name.ShortTag() != "!!null" {
-		template = name.Value
-	}
 	expanded := matrixLegs(body)
-	_, strategy := entry(body, "strategy")
-	if _, matrix := entry(strategy, "matrix"); matrix != nil && valueOf(body, "name") == nil {
-		return nil, false
-	}
-	if !expanded.complete || !expanded.includesKnown {
+	names, known := jobNames(id, body, expanded)
+	if !known {
 		return nil, false
 	}
 
 	var checks []producedCheck
-	for _, l := range expanded.combinations {
-		name, ok := expandName(template, l)
-		if !ok {
-			return nil, false
-		}
+	for i, l := range expanded.combinations {
 		arm, readable := legOnArm(body, l)
 		if !readable {
 			return nil, false
 		}
-		checks = append(checks, producedCheck{name: name, arm: arm})
+		checks = append(checks, producedCheck{name: names[i], arm: arm})
 	}
 
 	return checks, true
+}
+
+// jobNames are the names GitHub gives the legs of a job, in the order of its combinations: the
+// job's name (its id when it has none, or an empty one) with the matrix references replaced, or,
+// when the name holds no expression, with the leg's values after it (legName). The second result is
+// false when a name could not be read.
+func jobNames(id string, body *yaml.Node, expanded legs) ([]string, bool) {
+	template := id
+	if name := valueOf(body, "name"); name != nil && name.Kind == yaml.ScalarNode && name.ShortTag() != "!!null" && name.Value != "" {
+		template = name.Value
+	}
+	_, strategy := entry(body, "strategy")
+	_, matrix := entry(strategy, "matrix")
+	suffixed := matrix != nil && !strings.Contains(template, "${{")
+	if !expanded.complete || !expanded.includesKnown {
+		return nil, false
+	}
+
+	names := make([]string, 0, len(expanded.combinations))
+	for i, l := range expanded.combinations {
+		name, ok := expandName(template, l)
+		if suffixed {
+			name, ok = legName(template, matrix, expanded, i)
+		}
+		if !ok {
+			return nil, false
+		}
+		names = append(names, name)
+	}
+
+	return names, true
 }
 
 // expandName replaces each matrix reference of a job name with its value in the leg. It is false
@@ -103,7 +122,8 @@ type pullRequestJob struct {
 	checks   []producedCheck
 	known    bool
 	calls    bool
-	name     string
+	// callers are the names of the legs of a job that calls a reusable workflow.
+	callers []string
 }
 
 // pullRequestJobs reads the jobs of every workflow directly in .github/workflows that a pull request
@@ -144,12 +164,10 @@ func pullRequestJobs(root string) ([]pullRequestJob, error) {
 		}
 		for i := 0; i+1 < len(jobsNode.Content); i += 2 {
 			id, body := jobsNode.Content[i].Value, resolve(jobsNode.Content[i+1])
-			j := pullRequestJob{workflow: file, id: id, key: jobsNode.Content[i], name: id}
-			if name := valueOf(body, "name"); name != nil && name.Kind == yaml.ScalarNode && name.ShortTag() != "!!null" {
-				j.name = name.Value
-			}
+			j := pullRequestJob{workflow: file, id: id, key: jobsNode.Content[i]}
 			if written(body, "uses") {
 				j.calls = true
+				j.callers, j.known = jobNames(id, body, matrixLegs(body))
 			} else {
 				j.checks, j.known = jobChecks(id, body)
 			}
@@ -205,7 +223,7 @@ func CheckArmProtection(read ReadProtection) func(recordFile string) ([]finding.
 		allKnown := true
 		produced := map[string]bool{}
 		for _, j := range jobs {
-			if !j.known && !j.calls {
+			if !j.known {
 				allKnown = false
 			}
 			for _, c := range j.checks {
@@ -256,6 +274,6 @@ func CheckArmProtection(read ReadProtection) func(recordFile string) ([]finding.
 // workflow and " / ": the check runs of a called workflow are named after the caller's job and its own.
 func producedByCall(context string, jobs []pullRequestJob) bool {
 	return slices.ContainsFunc(jobs, func(j pullRequestJob) bool {
-		return j.calls && strings.HasPrefix(context, j.name+" / ")
+		return slices.ContainsFunc(j.callers, func(name string) bool { return strings.HasPrefix(context, name+" / ") })
 	})
 }

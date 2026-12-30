@@ -103,10 +103,10 @@ func TestACheckOfACalledWorkflowIsTakenToBeProduced(t *testing.T) {
 }
 
 func TestANameItCannotReadMakesItSayNothingOfStaleNames(t *testing.T) {
-	unread := "name: ci\non: pull_request\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ubuntu-24.04\n    steps:\n      - run: make\n"
+	unread := "name: ci\non: pull_request\njobs:\n  test:\n    name: test ${{ github.ref_name }}\n    strategy:\n      matrix:\n        os: [a, b]\n    runs-on: ubuntu-24.04\n    steps:\n      - run: make\n"
 	got := armProtection(t, unread, "test (a)", "test (b)")
 	if len(got) != 0 {
-		t.Errorf("findings %+v, want none: a matrix job with no name of its own has checks it cannot name", got)
+		t.Errorf("findings %+v, want none: a name with an expression other than a matrix value is not read", got)
 	}
 }
 

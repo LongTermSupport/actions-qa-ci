@@ -90,6 +90,8 @@ type legs struct {
 	combinations  []leg
 	complete      bool
 	includesKnown bool
+	// entries are the include entries that made the last combinations, one for each, in order.
+	entries []*yaml.Node
 }
 
 // lookup is the value a matrix reference takes in a leg, or nil when the leg has no such key or
@@ -461,6 +463,7 @@ func matrixLegs(job *yaml.Node) legs {
 	}
 	complete := true
 	var standalone []leg
+	var entries []*yaml.Node
 	// unsure are the standalone legs of entries that may instead have joined a combination, where
 	// a later entry may overwrite them.
 	var unsure []leg
@@ -481,13 +484,14 @@ func matrixLegs(job *yaml.Node) legs {
 		if !added {
 			own := ownLeg(include)
 			standalone = append(standalone, own)
+			entries = append(entries, include)
 			if !certain {
 				unsure = append(unsure, own)
 			}
 		}
 	}
 
-	return legs{combinations: append(combinations, standalone...), complete: complete, includesKnown: true}
+	return legs{combinations: append(combinations, standalone...), complete: complete, includesKnown: true, entries: entries}
 }
 
 // included adds one include entry to the original combinations (the product less its excludes):
