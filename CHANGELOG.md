@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- `check` no longer discards every finding when one lane fails: the other lanes run and their
+  findings are printed, marked as from an incomplete run. The exit code is unchanged (3 or 4).
+
 ## 0.7.4 — 2026-12-30
 
 ### Fixed

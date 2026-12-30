@@ -143,6 +143,15 @@ func runCheck(env Env, arguments checkArguments, stdout, stderr io.Writer) int {
 	}
 	found, err := run(isolate(env.Isolation, lanes), files)
 	var ended *check.NoVerdictError
+	var incomplete *check.Incomplete
+	if errors.As(err, &incomplete) && !errors.Is(err, record.ErrInvalid) {
+		// Whatever becomes of this, the run keeps the exit of its failure, below.
+		if problem := printIncomplete(env, rec, format, found, stdout, stderr); problem != nil {
+			if _, writeErr := fmt.Fprintf(stderr, "actions-qa: the findings of the incomplete run cannot be printed: %s\n", finding.Escape(problem.Error())); writeErr != nil {
+				return ExitToolchainFault
+			}
+		}
+	}
 	if errors.Is(err, record.ErrInvalid) {
 		return refuseInvalid(stderr, err)
 	}
@@ -200,6 +209,45 @@ func runCheck(env Env, arguments checkArguments, stdout, stderr io.Writer) int {
 	}
 
 	return ExitOK
+}
+
+// incompleteMark is the first line of standard output of a run in which a lane failed, in every
+// format a person reads; the JSON format stays a list and is marked on standard error only.
+const incompleteMark = "INCOMPLETE RUN: a lane failed, so there may be more findings than these\n"
+
+// printIncomplete prints what the lanes that ran found, marked as not all there is. It prints
+// nothing when there is nothing left to act on, since "0 findings" would read as a verdict. No
+// exception is judged stale and no SARIF file is written: both speak for a whole run.
+func printIncomplete(env Env, rec *record.Record, format output.Format, found []finding.Finding, stdout, stderr io.Writer) error {
+	for _, f := range found {
+		if _, known := env.Registry.Lookup(f.ID); !known {
+			return fmt.Errorf("a lane reported a finding for %s, which this build has no rule for", f.ID)
+		}
+		if err := f.Validate(); err != nil {
+			return fmt.Errorf("a lane reported a finding that cannot be reported: %w", err)
+		}
+	}
+	if rec != nil {
+		applied, err := exceptions.Apply(rec, found, readRepositoryFile)
+		if err != nil {
+			return err
+		}
+		found = applied.Findings
+	}
+	if !hasUnexcepted(found) {
+		return nil
+	}
+
+	if _, err := io.WriteString(stderr, "actions-qa: incomplete run: a lane failed; the findings listed are only those of what did run\n"); err != nil {
+		return err
+	}
+	if format != output.JSON {
+		if _, err := io.WriteString(stdout, incompleteMark); err != nil {
+			return err
+		}
+	}
+
+	return output.Write(stdout, format, found)
 }
 
 type checkArguments struct {

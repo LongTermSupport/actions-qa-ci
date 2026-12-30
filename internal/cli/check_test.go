@@ -255,15 +255,15 @@ func TestCheckRefusesPathsItCannotUse(t *testing.T) {
 	}
 }
 
-func TestCheckStopsWithAToolchainFaultWhenALaneFailsAndPrintsNoFindings(t *testing.T) {
+func TestCheckIsAToolchainFaultWhenALaneFailsAndMarksWhatItPrints(t *testing.T) {
 	repository(t, map[string]string{workflowPath: "on: push\n"})
 	var run laneRun
 	failing := func(string) ([]finding.Finding, error) { return nil, errors.New("tool exploded") }
 
 	got := runWith(t, checkEnv(t, run.lane("alpha", yml, findsAlways), run.lane("beta", yml, failing)), "check")
 
-	if got.code != cli.ExitToolchainFault || got.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; a failed run has no verdict and prints none", got.code, got.stdout)
+	if got.code != cli.ExitToolchainFault || !strings.HasPrefix(got.stdout, "INCOMPLETE RUN") {
+		t.Fatalf("exit %d, stdout %q; a failed run has no verdict and says so", got.code, got.stdout)
 	}
 	for _, want := range []string{"beta", workflowPath, "tool exploded"} {
 		if !strings.Contains(got.stderr, want) {

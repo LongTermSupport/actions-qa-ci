@@ -181,8 +181,9 @@ exception: it finds the root itself.
   leaves it as it was. The listing is still printed. `actionsqaci.agentSummaryCurrent` fails
   when a region in `CLAUDE.md` or `AGENTS.md` at the repository root is not the one the command
   would write now; a file with no region is not asked to have one.
-- **Failure stops the run.** A lane that fails stops it with exit 3 and prints no findings: a
-  partial list would read as a verdict.
+- **A failed lane fails the run.** The run exits 3 or 4 whatever else it found. The failed lane is
+  run no further; the other lanes run, and their findings are printed under an `INCOMPLETE RUN`
+  line (in JSON, marked on standard error only), since there may be more. No SARIF file is written.
 
 ### The project record
 

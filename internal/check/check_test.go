@@ -146,28 +146,36 @@ func TestRunGivesEachLaneTheFilesItSelectsInOrderAndMergesWhatTheyFind(t *testin
 	}
 }
 
-func TestRunStopsAtTheFirstFailureAndReturnsNoFindingsAtAll(t *testing.T) {
-	boom := errors.New("tool exploded")
+// A failed lane is run no further, so a tool that hangs is waited for once; what the other lanes
+// find is returned with the failure, which is what says the findings are not all there are.
+func TestAFailedLaneStopsAloneAndTheOthersFindingsComeWithTheFailure(t *testing.T) {
+	boom, later := errors.New("tool exploded"), errors.New("another went too")
 	var ran []string
 	lanes := []check.Lane{
+		recording("before", suffix("a.yml"), &ran),
 		{Name: "broken", Selects: suffix(".yml"), Run: func(path string) ([]finding.Finding, error) {
-			ran = append(ran, path)
+			ran = append(ran, "broken:"+path)
 
 			return nil, boom
 		}},
-		recording("never", suffix(".yml"), &ran),
+		{Name: "also", Selects: suffix("b.yml"), Run: func(string) ([]finding.Finding, error) { return nil, later }},
+		recording("after", suffix(".yml"), &ran),
 	}
 
 	got, err := check.Run(lanes, []string{"a.yml", "b.yml"})
 
-	if err == nil || !errors.Is(err, boom) {
-		t.Fatalf("error = %v, want one wrapping the tool's", err)
+	// The first failure is the one that classifies the run, as it did when it ended it.
+	if err == nil || !errors.Is(err, boom) || errors.Is(err, later) {
+		t.Fatalf("error = %v, want one wrapping the first failure only", err)
 	}
-	if got != nil {
-		t.Errorf("findings = %v; a run that failed has no verdict, so no partial findings", got)
+	if !strings.Contains(err.Error(), "another went too") {
+		t.Errorf("error %v must name every failure", err)
 	}
-	if !slices.Equal(ran, []string{"a.yml"}) {
-		t.Errorf("ran %v; nothing may run after a failure", ran)
+	if len(got) != 3 {
+		t.Errorf("findings = %v, want those of the lanes that ran", got)
+	}
+	if want := []string{"before:a.yml", "broken:a.yml", "after:a.yml", "after:b.yml"}; !slices.Equal(ran, want) {
+		t.Errorf("ran %v, want %v", ran, want)
 	}
 	var laneErr *check.LaneError
 	if !errors.As(err, &laneErr) || laneErr.Lane != "broken" || laneErr.Path != "a.yml" {
@@ -175,7 +183,7 @@ func TestRunStopsAtTheFirstFailureAndReturnsNoFindingsAtAll(t *testing.T) {
 	}
 }
 
-func TestRunReturnsNoFindingsWhenALaterLaneFailsAfterAnEarlierOneFound(t *testing.T) {
+func TestRunKeepsWhatAnEarlierLaneFoundBesideALaterFailure(t *testing.T) {
 	var ran []string
 	lanes := []check.Lane{
 		recording("finds", suffix(".yml"), &ran),
@@ -186,8 +194,9 @@ func TestRunReturnsNoFindingsWhenALaterLaneFailsAfterAnEarlierOneFound(t *testin
 
 	got, err := check.Run(lanes, []string{"a.yml"})
 
-	if err == nil || got != nil {
-		t.Errorf("findings = %v, error = %v; what an earlier lane found must not be returned beside a failure", got, err)
+	var incomplete *check.Incomplete
+	if !errors.As(err, &incomplete) || len(got) != 1 {
+		t.Errorf("findings = %v, error = %v; want the earlier finding beside an incomplete run", got, err)
 	}
 }
 
