@@ -32,7 +32,8 @@ func TestArmProtectionNamesAMatrixJobAsGitHubDoes(t *testing.T) {
 		"an include's own leg names the matrix's keys first": {
 			job("", both+"        include:\n          - {flag: true, Runner: windows-11-arm}\n", onRunner),
 			[]string{"test (ubuntu-24.04)", "test (ubuntu-24.04-arm)", "test (windows-11-arm, true)"}, 0},
-		"an empty name is the job's id": {job("    name: \"\"\n", both, onRunner), []string{"test (ubuntu-24.04)"}, 1},
+		"an empty name is the job's id": {
+			job("    name: \"\"\n", both, onRunner), []string{"test (ubuntu-24.04)", "test (ubuntu-24.04-arm)"}, 0},
 		"a matrix job that calls a workflow is named with its values": {
 			"on: pull_request\njobs:\n  go-qa:\n    strategy:\n      matrix:\n        v: [a, b]\n    uses: org/repo/.github/workflows/x.yml@v1\n",
 			[]string{"go-qa (a) / test", "go-qa (b) / test"}, 0},
