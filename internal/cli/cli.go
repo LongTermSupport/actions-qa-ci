@@ -114,6 +114,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		DefaultFormat: defaultFormat(stdout),
 		Extensions:    catalogue.Extensions(),
 		Stdin:         os.Stdin,
+		Version:       actionsqaci.Version,
 		Isolation:     &Isolation{Executable: executable, Limits: check.Limits{Timeout: laneTimeout, MaxOutput: laneMaxOutput, MaxStderr: laneMaxStderr}},
 	}
 
