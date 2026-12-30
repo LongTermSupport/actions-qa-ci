@@ -43,6 +43,9 @@ concurrency:
   cancel-in-progress: true
 ```
 
+A workflow that a push to other branches and a `pull_request` both start keys on
+`github.head_ref || github.ref_name` instead (`actionsqaci.eventConcurrencyKey`).
+
 To keep a running `main` build and drop only the queued ones, say so:
 
 ```yaml

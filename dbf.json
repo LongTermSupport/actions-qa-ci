@@ -27,6 +27,10 @@
       "description": "actionlint predates the uses: $/path form: the lane drops its false refusal of it, and the inputs, outputs and secrets of an action or reusable workflow called that way are not checked against its definition, as they are for ./path, nor is it checked that the action or workflow exists, or that the value carries no @ref, which GitHub refuses."
     },
     {
+      "id": "job-workflow-properties-not-type-checked",
+      "description": "actionlint predates job.workflow_ref, job.workflow_sha, job.workflow_repository and job.workflow_file_path: the lane drops its false refusal of them, and an expression that uses one is not type-checked against it."
+    },
+    {
       "id": "actionlint-runs-in-process",
       "description": "`check` runs the actionlint lane in a child process with a time limit, so a workflow that crashes its parser or never finishes is exit 4; but the `rule` harness still runs actionlint inside its own process, so a workflow built to recurse without bound (a million nested parentheses) ends `rule` with the Go runtime's own exit code 2, and one built to be slow runs there without a time bound."
     },
@@ -49,6 +53,10 @@
     {
       "id": "push-concurrency-default-branch-is-main",
       "description": "actionsqaci.pushConcurrency takes a push to main to be a push to the default branch. The repository's real default branch is not read, so a workflow that pushes only to a default branch with another name is not checked."
+    },
+    {
+      "id": "event-concurrency-group-not-evaluated",
+      "description": "actionsqaci.eventConcurrencyKey matches a concurrency group as text and does not evaluate it, so a group that gives both events one value written another way is reported, and one that differs through a context it does not list (env, needs, a matrix value) or a context written with an index (github['ref']) is not. It takes a push to main to be a push to the default branch."
     },
     {
       "id": "push-concurrency-condition-not-evaluated",
