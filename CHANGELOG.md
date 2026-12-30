@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.4 — 2026-12-30
+
 ### Fixed
 
 - `actions-qa rule` exits 4, not 3, when a rule cannot reach a verdict, as `check` does.
