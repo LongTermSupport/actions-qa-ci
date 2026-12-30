@@ -12,7 +12,7 @@
     },
     {
       "id": "shellcheck-expression-runner-label",
-      "description": "A step whose runs-on: is an expression that resolves to a Windows runner is checked as bash, so a PowerShell script there can draw false ShellCheck findings; give the step an explicit shell: pwsh."
+      "description": "ShellCheck is left out for an expression runner only where every combination of the job's matrix is read and is Windows. A runs-on: read from anything else (inputs, vars, needs), or a matrix that is partly Windows, is checked as bash, so a PowerShell script there can draw false ShellCheck findings; give the step an explicit shell: pwsh."
     },
     {
       "id": "artefact-retention-other-uploaders",
