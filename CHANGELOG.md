@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.1 — 2026-12-30
+
 ### Fixed
 
 - **Some jobs now pass that 0.7.0 reported:** in a called workflow, a runner read with `fromJSON`
