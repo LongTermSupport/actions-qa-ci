@@ -25,6 +25,8 @@ type calledJob struct {
 	file, id     string
 	counted, arm bool
 	readable     bool
+	// mayBeExcluded says an unread exclude may drop the combination that would run on arm64.
+	mayBeExcluded bool
 }
 
 // calledJobs are the step-running jobs a job calls in this repository, through any chain of
@@ -58,6 +60,7 @@ func calledJobs(job *yaml.Node, chain []string) ([]calledJob, error) {
 				merged[i].counted = merged[i].counted || one.counted
 				merged[i].arm = merged[i].arm || one.arm
 				merged[i].readable = merged[i].readable && one.readable
+				merged[i].mayBeExcluded = merged[i].mayBeExcluded || one.mayBeExcluded
 
 				return
 			}
@@ -76,7 +79,7 @@ func calledJobs(job *yaml.Node, chain []string) ([]calledJob, error) {
 		_, maybe := l[maybeExcluded]
 		addAs := func(one calledJob) {
 			if maybe && one.arm {
-				one.counted, one.arm, one.readable = false, false, false
+				one.counted, one.arm, one.mayBeExcluded = false, false, true
 			}
 			add(one)
 		}
@@ -95,8 +98,9 @@ func calledJobs(job *yaml.Node, chain []string) ([]calledJob, error) {
 					addAs(one)
 				}
 			case runsCode(body):
-				counted, arm, readable := judgeJob(body)
-				addAs(calledJob{file: file, id: jobs.Content[i].Value, counted: counted, arm: arm, readable: readable})
+				one := judgeJob(body)
+				one.file, one.id = file, jobs.Content[i].Value
+				addAs(one)
 			}
 		}
 	}

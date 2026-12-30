@@ -138,8 +138,7 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 				return nil, err
 			}
 		case runsCode(body):
-			counted, arm, readable := judgeJob(body)
-			judged = []calledJob{{counted: counted, arm: arm, readable: readable}}
+			judged = []calledJob{judgeJob(body)}
 		}
 		for _, one := range judged {
 			if one.counted {
@@ -155,6 +154,8 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 			}
 			message := subject + ", so what it builds or tests is never tried there. Run it on arm64 as well, for example strategy: {matrix: {runner: [ubuntu-24.04, ubuntu-24.04-arm]}} with runs-on: ${{ matrix.runner }}"
 			switch {
+			case one.mayBeExcluded:
+				message += ". A matrix exclude compares an expression this check does not resolve and may drop its arm64 combination, so it is not taken to run there"
 			case one.arm:
 				message += ". It does run on arm64, but its failure there is hidden: the job has continue-on-error, or no step of it beyond preparation (checkout, setup, cache, artifacts) runs code without continue-on-error, so it does not count"
 			case !one.readable:
@@ -174,26 +175,29 @@ func CheckArm64Runner(file string) ([]finding.Finding, error) {
 
 // judgeJob reads a job leg by leg. counted says some leg runs on arm64 and fails visibly; arm says
 // some leg runs on arm64 at all; readable is false when the runner of some leg could not be read,
-// or an include is an expression and so may add legs that are not read.
-func judgeJob(job *yaml.Node) (bool, bool, bool) {
+// or an include is an expression and so may add legs that are not read; mayBeExcluded says a leg
+// that would run on arm64 may be dropped by an exclude, and so is not taken to run.
+func judgeJob(job *yaml.Node) calledJob {
 	expanded := matrixLegs(job)
-	arm, readable := false, expanded.includesKnown
+	judged := calledJob{readable: expanded.includesKnown}
 	for _, l := range expanded.combinations {
 		onArm, ok := legOnArm(job, l)
+		judged.readable = judged.readable && ok
 		if _, maybe := l[maybeExcluded]; maybe && onArm {
-			onArm, ok = false, false
+			judged.mayBeExcluded = true
+
+			continue
 		}
-		readable = readable && ok
 		if !onArm {
 			continue
 		}
-		arm = true
+		judged.arm = true
 		if !mayFailUnseen(job, l, expanded.complete) {
-			return true, true, true
+			return calledJob{counted: true, arm: true, readable: true}
 		}
 	}
 
-	return false, arm, readable
+	return judged
 }
 
 // runsCode says whether a job has a step that runs a script or an action.
@@ -544,14 +548,35 @@ func excludeMatches(exclude *yaml.Node, combination leg) (bool, bool, bool) {
 			return false, true, false
 		case value == nil:
 			return false, false, false
+		case certainlyDiffer(value, exclude.Content[i+1]):
+			return false, true, false
 		case unread(value) || unread(exclude.Content[i+1]):
 			doubtful = true
-		case !sameNode(value, exclude.Content[i+1]):
-			return false, true, false
 		}
 	}
 
 	return !doubtful, true, doubtful
+}
+
+// certainlyDiffer says whether two values differ whatever their unread expressions stand for.
+func certainlyDiffer(a, b *yaml.Node) bool {
+	a, b = resolve(a), resolve(b)
+	isExpression := func(node *yaml.Node) bool { return node.Kind == yaml.ScalarNode && unread(node) }
+	switch {
+	case isExpression(a) || isExpression(b):
+		return false
+	case a.Kind != b.Kind || len(a.Content) != len(b.Content):
+		return true
+	case a.Kind == yaml.ScalarNode:
+		return a.Value != b.Value
+	}
+	for i := range a.Content {
+		if certainlyDiffer(a.Content[i], b.Content[i]) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // unread says whether a value holds an expression, so that what it compares equal to is not

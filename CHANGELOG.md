@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.arm64Runner` no longer reports a job because of a matrix `exclude` that a literal
+  field already rules out, though another field beside it holds an expression.
+- Its finding says when a matrix `exclude`, not the runner, is why a job is not taken to run on
+  arm64.
+
 ## 0.7.1 — 2026-12-30
 
 ### Fixed
