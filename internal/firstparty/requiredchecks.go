@@ -128,7 +128,11 @@ func unproducedBecause(context, branch string, jobs []job) string {
 			if filter == "" {
 				return ""
 			}
-			filtered = append(filtered, fmt.Sprintf("job %s in %s produces it, but its workflow's pull_request trigger does not start for every pull request to the branch, because of its %s filter", j.id, j.workflow, filter))
+			reason := fmt.Sprintf("job %s in %s produces it, but its workflow's pull_request trigger does not start for every pull request to the branch, because of its %s filter", j.id, j.workflow, filter)
+			if branch == record.DefaultBranch && strings.HasPrefix(filter, "branches") {
+				reason += " (the default branch is taken to be main; if it is another, name it in the entry's `branch:`)"
+			}
+			filtered = append(filtered, reason)
 		case !j.pullRequest && !j.expression && !j.matrix && j.produces(context):
 			notPullRequest = append(notPullRequest, fmt.Sprintf("job %s in %s", j.id, j.workflow))
 		case j.pullRequest && j.expression && (j.id == context || j.near(context)):

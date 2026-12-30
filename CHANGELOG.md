@@ -7,7 +7,13 @@
 - `actionsqaci.requiredChecks` no longer passes a required check whose workflow's `pull_request`
   trigger does not start for every pull request to the branch (a `branches`, `branches-ignore`,
   `paths`, `paths-ignore` or `types` filter). Such a repository can newly fail. A default branch
-  other than `main` or `master` has to be named in the record's entry.
+  other than `main` or `master` has to be named in the record's entry. The pair of workflows that
+  give one job name a `paths` and a `paths-ignore` filter now fails too: neither starts for every
+  pull request.
+- `scope` reads the names `git diff --name-only` writes in quotes (a byte outside ASCII, a quote),
+  so a change to such a judge path is a full run. A line that opens a quote and is not a quoted
+  name is an error. A documentation file with a quoted name is now recognised, so a change of it
+  alone is `scope=docs`.
 
 ## 0.7.5 — 2026-12-30
 
