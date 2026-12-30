@@ -7,7 +7,9 @@
 - `actionsqaci.docsOnlyPush` and `actionsqaci.scopedRun` no longer read a negated group as the
   comparison inside it: `!(scope != 'docs')` runs for documentation and is now reported. A negated
   group holding the gate's answer is taken to skip documentation only when it is one comparison
-  that documentation fails.
+  that documentation fails, and a group that is compared is not. So a condition that does skip
+  documentation beside such a group, say `scope != 'docs' && !(x && scope == 'full')`, is newly
+  reported.
 - `actionsqaci.pushConcurrency` reads a context name in any case, as GitHub does, so a group built
   from `github.RUN_ID` is now reported.
 - `actionsqaci.lintCoverage` reads a tracked YAML file up to 16 MiB (was 1 MiB), so a larger
