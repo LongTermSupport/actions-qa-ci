@@ -3,9 +3,10 @@
 ## What it forbids or requires
 
 A workflow states a `concurrency` group with `cancel-in-progress: true`, or with an expression
-that is true in most cases. A workflow with no `concurrency` setting is reported. The pinned
-zizmor does not report a group whose `cancel-in-progress` is false or absent (`dbf.json`,
-`zizmor-concurrency-limits-reports-only-a-missing-group`).
+that is true in most cases. A workflow with no `concurrency` setting is reported, and so is one
+written as a bare string (`concurrency: g`), which cannot say `cancel-in-progress`. The pinned
+zizmor does not report the mapping form, with a `group`, whose `cancel-in-progress` is false or
+absent (`dbf.json`, `zizmor-concurrency-limits-passes-a-group-mapping`).
 
 zizmor reports this at the pedantic persona. The lane runs the regular persona, so `actions-qa
 check` reports it only where the project record's `calibrations.enable` names this identifier; this
