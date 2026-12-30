@@ -17,7 +17,7 @@ func TestScopedRunReadsANegatedGroup(t *testing.T) {
 		"!(needs.scope.outputs.scope != 'docs')":  true,
 	} {
 		text := strings.Replace(installLane, "needs.scope.outputs.scope != 'docs'", condition, 1)
-		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text, record.Path: indivisibleRecord})
+		got := scopedRunRecordCheck(t, map[string]string{workflow: text, record.Path: indivisibleRecord})
 		if (len(got) > 0) != reported {
 			t.Errorf("%s: findings %v, want reported = %v", condition, got, reported)
 		}
