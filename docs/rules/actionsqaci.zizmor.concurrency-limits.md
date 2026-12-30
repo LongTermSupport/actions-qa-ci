@@ -3,7 +3,9 @@
 ## What it forbids or requires
 
 A workflow states a `concurrency` group with `cancel-in-progress: true`, or with an expression
-that is true in most cases. A workflow with no suitable `concurrency` setting is reported.
+that is true in most cases. A workflow with no `concurrency` setting is reported. The pinned
+zizmor does not report a group whose `cancel-in-progress` is false or absent (`dbf.json`,
+`zizmor-concurrency-limits-reports-only-a-missing-group`).
 
 zizmor reports this at the pedantic persona. The lane runs the regular persona, so this rule is
 shown only by its own harness until the project record's `enable` exists. The audit works
@@ -38,9 +40,8 @@ jobs:
 ## Exceptions
 
 A workflow whose runs must all finish, such as a deployment that must not be cut off half way, sets
-`cancel-in-progress: false` and keeps the group so that runs queue; that is a decision to record
-in the project record with the file, this identifier, the hazard, the scope and the decision,
-held to the standard of `actionsqaci.unjustifiedException`.
+`cancel-in-progress: false` and keeps the group so that runs queue. The pinned zizmor reports
+nothing there, so it needs no exception.
 
 ## Upstream
 
