@@ -29,6 +29,19 @@ func TestArmProtectionNamesAMatrixJobAsGitHubDoes(t *testing.T) {
 		"an include's own leg is named from all of it": {
 			job("", added, onRunner), []string{"test (ubuntu-24.04)", "test (ubuntu-24.04-arm)", "test (windows-11-arm, true)", "test (windows-11-arm)"}, 1},
 		"a mapping's leaves and a number": {job("", objects, "${{ matrix.cfg.os }}"), []string{"test (ubuntu-24.04, 10)"}, 1},
+		"an include's own leg names the matrix's keys first": {
+			job("", both+"        include:\n          - {flag: true, Runner: windows-11-arm}\n", onRunner),
+			[]string{"test (ubuntu-24.04)", "test (ubuntu-24.04-arm)", "test (windows-11-arm, true)"}, 0},
+		"an empty name is the job's id": {job("    name: \"\"\n", both, onRunner), []string{"test (ubuntu-24.04)"}, 1},
+		"a matrix job that calls a workflow is named with its values": {
+			"on: pull_request\njobs:\n  go-qa:\n    strategy:\n      matrix:\n        v: [a, b]\n    uses: org/repo/.github/workflows/x.yml@v1\n",
+			[]string{"go-qa (a) / test", "go-qa (b) / test"}, 0},
+		"a calling job named by a matrix value": {
+			"on: pull_request\njobs:\n  go-qa:\n    name: Go ${{ matrix.v }}\n    strategy:\n      matrix:\n        v: [a]\n    uses: org/repo/.github/workflows/x.yml@v1\n",
+			[]string{"Go a / test"}, 0},
+		"a calling job does not produce a leg it has not got": {
+			"on: pull_request\njobs:\n  go-qa:\n    strategy:\n      matrix:\n        v: [a]\n    uses: org/repo/.github/workflows/x.yml@v1\n",
+			[]string{"go-qa (z) / test"}, 1},
 	}
 
 	for name, c := range cases {
