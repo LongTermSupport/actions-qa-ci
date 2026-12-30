@@ -43,6 +43,14 @@ func TestArm64RunnerReadsAMatrixAsGitHubDoes(t *testing.T) {
 		"an include matching part of an object": {
 			workflowOf("        runner: ["+arm+"]\n        target:\n          - {os: linux, v: a}\n"+
 				include("target: {os: linux}\n            experimental: true"), onRunner+hidden), 1},
+		"an exclude of the same date": {
+			workflowOf(both+"        api: [2024-01-01]\n"+exclude("runner: "+arm+"\n            api: 2024-01-01"), onRunner), 1},
+		"an include that may overwrite what an earlier one added": {
+			workflowOf("        os: ['${{ vars.OS }}']\n"+include("runner: "+arm+"\n          - {os: linux, runner: ubuntu-24.04}"), onRunner), 1},
+		"an include that may overwrite an earlier unread one": {
+			workflowOf("        os: ['${{ vars.OS }}']\n"+include("{os: linux, runner: "+arm+"}\n          - {os: linux, runner: ubuntu-24.04}"), onRunner), 1},
+		"an exclude that differs before a key not read": {
+			workflowOf(both+"        os: ${{ vars.LIST }}\n"+exclude("runner: windows-2022\n            os: a"), onRunner), 0},
 		"an include that an unread value may match": {
 			workflowOf("        runner: ["+arm+"]\n        os: ['${{ vars.OS }}']\n"+
 				include("os: linux\n            experimental: true"), onRunner+hidden), 1},
