@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -148,9 +149,36 @@ func TestAZizmorThatDoesNotFinishInTimeHasNoVerdictAndWhatItStartedIsEnded(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat("/proc/" + strings.TrimSpace(string(pid))); err == nil {
-		t.Errorf("the process %s that zizmor started is still running", strings.TrimSpace(string(pid)))
+	// The signal is delivered and the orphan reaped in their own time, so the process is given a
+	// moment to go. It sleeps far longer than that, so one nothing killed is still caught.
+	deadline := time.Now().Add(5 * time.Second)
+	for alive(t, strings.TrimSpace(string(pid))) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the process %s that zizmor started is still running", strings.TrimSpace(string(pid)))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// alive says whether a process is still running: a killed one that no parent has reaped yet
+// still has its entry, in state Z.
+func alive(t *testing.T, pid string) bool {
+	t.Helper()
+
+	stat, err := os.ReadFile("/proc/" + pid + "/stat")
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The state is the field after the parenthesised command name.
+	_, after, found := strings.Cut(string(stat), ") ")
+	if !found {
+		t.Fatalf("cannot read the state of process %s from %q", pid, stat)
+	}
+
+	return !strings.HasPrefix(after, "Z")
 }
 
 func TestAZizmorThatWritesMoreThanItMayHasNoVerdict(t *testing.T) {
