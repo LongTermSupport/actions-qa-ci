@@ -20,7 +20,7 @@
     },
     {
       "id": "zizmor-duplicates-actionlint-hazards",
-      "description": "actionlint's credentials kind and the potentially-untrusted messages of its expression kind report the hazards zizmor owns (hardcoded-container-credentials, template-injection), so one hazard can carry two identifiers and need two exceptions. Neither actionlint report is dropped, because zizmor's regular persona, which check runs, reports less than each: not a password made of two or more expressions or an empty one, and not a fromJSON of an untrusted input."
+      "description": "actionlint's credentials kind and the potentially-untrusted messages of its expression kind report the hazards zizmor owns (hardcoded-container-credentials, template-injection), so one hazard can carry two identifiers and need two exceptions. Neither actionlint report is dropped. zizmor's regular persona, which check runs, misses a password made of two or more expressions, or written as ~, that actionlint reports; that it reports every input actionlint calls potentially untrusted is not established for the pinned release."
     },
     {
       "id": "zizmor-and-actionlint-both-report-an-always-true-condition",

