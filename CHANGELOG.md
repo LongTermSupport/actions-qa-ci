@@ -5,7 +5,7 @@
 ### Fixed
 
 - `actionsqaci.arm64Runner` reads `fromJSON(…)` over the inputs of a called workflow, with what
-  the call passes or else the default, so a job that runs on arm64 that way is no longer reported
+  the call passes, else the default, else GitHub's empty value for the input's type, so a job that runs on arm64 that way is no longer reported
   ([issue 120](https://github.com/LongTermSupport/actions-qa-ci/issues/120)). An exception
   recorded for such a finding is now stale: remove it.
 - An `artefactRetention` entry for a file no lane reads is now a finding, and one whose `job` is

@@ -199,7 +199,8 @@ func judged(rec *record.Record, file string) (bool, error) {
 	if check.IsWorkflow(file) || check.IsActionFile(file) {
 		return true, nil
 	}
-	if !slices.ContainsFunc(rec.Analyse.Include, func(i record.Included) bool { return i.Path != "" && glob.Match(i.Path, file) }) {
+	// Another file of the default set is not widened into by analyse.include (scope.Resolve).
+	if check.IsDefaultFile(file) || !slices.ContainsFunc(rec.Analyse.Include, func(i record.Included) bool { return i.Path != "" && glob.Match(i.Path, file) }) {
 		return false, nil
 	}
 	root, err := workingRoot()
