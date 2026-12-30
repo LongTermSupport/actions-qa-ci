@@ -45,8 +45,14 @@ commands:
   rule-doc <id>      print the page for a rule identifier, offline
   check [-t lane[,lane…]] [--format FORMATS] [--sarif file] [--online] [--] [path…]
                      run the lanes over the project's files, or over the files named
+  check [-t lane[,lane…]] [--format FORMATS] [--sarif file] --file <path>
+                     check one file from any directory, in the repository above it;
+                     exit 0 clean, 1 findings, 2 refused, 3 toolchain fault, 4 no verdict
   rule [--format FORMATS] <id> <path>
                      run one rule on one file and print only its findings
+  scope --event E [--ref R] [--head-ref H]
+                     read the changed files from standard input, one a line, and print
+                     scope=docs|changed|full and the full-run trigger that fired
   help               print this text
 `)
 
@@ -66,6 +72,8 @@ type Env struct {
 	Isolation *Isolation
 	// Extensions are the bundled tools, with their versions, that a SARIF log names.
 	Extensions []output.Extension
+	// Stdin is what `scope` reads the changed files from.
+	Stdin io.Reader
 }
 
 // Isolation is the child process a lane runs in: this program again, started with the hidden
@@ -103,6 +111,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		Lanes:         catalogue.Lanes(reg),
 		DefaultFormat: defaultFormat(stdout),
 		Extensions:    catalogue.Extensions(),
+		Stdin:         os.Stdin,
 		Isolation:     &Isolation{Executable: executable, Limits: check.Limits{Timeout: laneTimeout, MaxOutput: laneMaxOutput, MaxStderr: laneMaxStderr}},
 	}
 
@@ -143,6 +152,8 @@ func RunWith(env Env, args []string, stdout, stderr io.Writer) int {
 		return ruleHarness(env, args[1:], stdout, stderr)
 	case "check":
 		return checkCommand(env, args[1:], stdout, stderr)
+	case "scope":
+		return scopeCommand(env, args[1:], stdout, stderr)
 	case "lane":
 		// Not in the usage text: it is how this program runs a lane in a process of its own.
 		return laneCommand(env, args[1:], stdout, stderr)

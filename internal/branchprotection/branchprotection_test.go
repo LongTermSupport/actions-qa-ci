@@ -76,7 +76,6 @@ func TestContextsAreTheUnionOfClassicProtectionAndRulesets(t *testing.T) {
 	})
 
 	got, err := a.client(t).RequiredContexts("owner/repo", "default")
-
 	if err != nil {
 		t.Fatal(err)
 	}

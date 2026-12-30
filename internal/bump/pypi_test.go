@@ -188,7 +188,6 @@ func TestAWheelToolMovesToThePyPIReleaseOnceItIsPastTheCooldown(t *testing.T) {
 	p := newPyPI(t, newWheelVersion, 5*24*time.Hour)
 
 	got, err := p.run(t, p.pinned(t), p.options(""))
-
 	if err != nil {
 		t.Fatal(err)
 	}

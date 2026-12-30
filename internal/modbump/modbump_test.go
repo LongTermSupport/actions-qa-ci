@@ -66,7 +66,6 @@ func TestARequiredModuleWithANewerVersionPastTheCooldownMoves(t *testing.T) {
 	p := newProxy(t, http.StatusOK, latest("v1.7.13", 5*24*time.Hour))
 
 	got, err := p.run(goMod, 72*time.Hour)
-
 	if err != nil {
 		t.Fatal(err)
 	}
