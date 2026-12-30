@@ -125,6 +125,8 @@ func runsOnOneEvent(job *yaml.Node) bool {
 		return false
 	}
 	written := strings.Join(strings.Fields(condition.Value), "")
+	// Set != aside, so that any ! left negates something.
+	negated := strings.Contains(strings.ReplaceAll(written, "!=", ""), "!")
 
-	return oneEvent.MatchString(written) && !strings.Contains(written, "||")
+	return oneEvent.MatchString(written) && !strings.Contains(written, "||") && !negated
 }

@@ -44,6 +44,7 @@ func TestEventConcurrencyKeyRequiresOneGroupForAPushAndAPullRequestOfABranch(t *
 		"contexts in capitals":      {both + group("ci-${{ GitHub.Ref }}", "true") + oneJob, 1},
 		"a push-only job's group":   {both + "jobs:\n  a:\n    if: github.event_name == 'push'\n    concurrency:\n      group: d-${{ github.ref }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n", 0},
 		"a job for either event":    {both + "jobs:\n  a:\n    if: github.event_name == 'push' || github.actor != 'x'\n    concurrency:\n      group: d-${{ github.ref }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n", 1},
+		"a negated job condition":   {both + "jobs:\n  a:\n    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}\n    concurrency:\n      group: d-${{ github.ref }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n", 1},
 		"a job's group":             {both + "jobs:\n  a:\n    concurrency:\n      group: a-${{ github.ref }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n", 1},
 	}
 

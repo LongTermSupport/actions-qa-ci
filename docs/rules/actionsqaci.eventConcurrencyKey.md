@@ -12,7 +12,7 @@ The group is matched as text with its whitespace removed, not evaluated (`dbf.js
 `github.ref`, `github.ref_name`, `github.head_ref`, `github.base_ref`, `github.event_name`,
 `github.event.pull_request`, `github.event.number` or `github.event.ref` is reported, at the
 workflow's `concurrency` or a job's. A job whose `if` names `push` or `pull_request` alone, with
-no `||`, is not judged. Where a push can start on `main`, a group built from a per-run value is
+no `||` and no negation, is not judged. Where a push can start on `main`, a group built from a per-run value is
 left to `actionsqaci.pushConcurrency`.
 
 A push trigger counts when it can start for a branch other than `main` or `master`: a `branches` filter that
