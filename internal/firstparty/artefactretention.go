@@ -13,6 +13,7 @@ import (
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/check"
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/gitindex"
 	"github.com/LongTermSupport/actions-qa-ci/internal/glob"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
@@ -192,11 +193,25 @@ func uploadStepOf(step *yaml.Node) (uploadStep, bool) {
 	return found, true
 }
 
-// judged says whether a lane reads the file: one of the default set, or one analyse.include
-// names.
-func judged(rec *record.Record, file string) bool {
-	return check.IsWorkflow(file) || check.IsActionFile(file) ||
-		slices.ContainsFunc(rec.Analyse.Include, func(i record.Included) bool { return i.Path != "" && glob.Match(i.Path, file) })
+// judged says whether a lane reads the file: one of the default set, or a tracked one that
+// analyse.include names.
+func judged(rec *record.Record, file string) (bool, error) {
+	if check.IsWorkflow(file) || check.IsActionFile(file) {
+		return true, nil
+	}
+	if !slices.ContainsFunc(rec.Analyse.Include, func(i record.Included) bool { return i.Path != "" && glob.Match(i.Path, file) }) {
+		return false, nil
+	}
+	root, err := workingRoot()
+	if err != nil {
+		return false, err
+	}
+	tracked, err := gitindex.Read(root)
+	if err != nil {
+		return false, err
+	}
+
+	return slices.ContainsFunc(tracked, func(e gitindex.Entry) bool { return e.IsRegular() && e.Path == file }), nil
 }
 
 // checkRetentionRecord reports each artefactRetention entry that no step needs.
@@ -209,13 +224,18 @@ func checkRetentionRecord(known func(id string) bool, recordFile string) ([]find
 	var found []finding.Finding
 	for i, e := range rec.ArtefactRetention {
 		steps, err := uploadSteps(e.Path)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		missing := errors.Is(err, fs.ErrNotExist)
+		if err != nil && !missing {
+			return nil, err
+		}
+		read, err := judged(rec, e.Path)
+		if err != nil {
 			return nil, err
 		}
 		needed := slices.ContainsFunc(steps, func(s uploadStep) bool {
 			return s.job == e.Job && s.written && s.readable && s.days > record.DefaultRetentionDays
 		})
-		if needed && judged(rec, e.Path) {
+		if needed && read {
 			continue
 		}
 		of := e.Path
@@ -223,8 +243,10 @@ func checkRetentionRecord(known func(id string) bool, recordFile string) ([]find
 			of = "job " + e.Job + " of " + e.Path
 		}
 		message := fmt.Sprintf("artefactRetention entry %d (%s) is not needed: no upload there asks for more than %d days; remove it", i+1, of, record.DefaultRetentionDays)
-		if !judged(rec, e.Path) {
-			message = fmt.Sprintf("artefactRetention entry %d (%s) allows nothing: no lane reads that file; name it under analyse.include to have it judged, or remove the entry", i+1, of)
+		if missing {
+			message = fmt.Sprintf("artefactRetention entry %d (%s) allows nothing: there is no such file; remove the entry, or name the file the upload is in", i+1, of)
+		} else if !read {
+			message = fmt.Sprintf("artefactRetention entry %d (%s) allows nothing: no lane reads that file; track it and name it under analyse.include to have it judged, or remove the entry", i+1, of)
 		} else if slices.ContainsFunc(steps, func(s uploadStep) bool {
 			return s.job == e.Job && (!s.written && !s.shortByDefault || s.written && (!s.readable || s.days == 0))
 		}) {
