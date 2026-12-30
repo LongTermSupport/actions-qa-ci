@@ -15,6 +15,40 @@ shell in `run:` steps. The remaining backends and the first-party checks arrive 
 
 - Go, to build from source. A released bundle needs nothing on the host.
 
+## Adopt it in a workflow
+
+One step runs it. Pin the action to the full commit of a release tag; that commit's `VERSION`
+file names the release it installs, and the release's `install.sh` checks the bundle against the
+sha256 written into it before anything runs:
+
+```yaml
+      - uses: actions/checkout@<sha> # with persist-credentials: false
+      - uses: LongTermSupport/actions-qa-ci@<commit of the release tag> # vX.Y.Z
+```
+
+The action runs on Linux amd64 and Linux arm64 runners (`ubuntu-24.04`, `ubuntu-24.04-arm`, or a
+self-hosted runner of either): the release's `install.sh` picks the bundle that matches the
+machine. This repository's CI runs every check job on both architectures and, on a full run,
+installs the trial release's bundle for each runner's own architecture. A test (`arm64_test.go`)
+fails if a job that gates a pull request does not list both runners in its matrix, unless it is
+named as exempt with a reason.
+
+The inputs are `version` (empty: the release the `VERSION` file names) and `args` (default
+`check --format github`, split on whitespace). Setting `ACTIONS_QA_CI_BUNDLE` and
+`ACTIONS_QA_CI_INSTALL_SCRIPT` in the step's `env` installs from local files instead of the
+release download. Outside Actions, download a release's `install.sh`, read it, and run
+`sh install.sh [--prefix DIR]`.
+
+## Releases
+
+A release is cut from `CHANGELOG.md`, never by hand. A push to `main` that changes the changelog
+runs `.github/workflows/release.yml`, which runs the gate and then either opens (or refreshes) the
+`Release vX.Y.Z` pull request from `chore/release`, cutting the Unreleased entries into the next
+version and writing it to `VERSION`, or, once that pull request is merged, publishes the release
+at the merge: the `linux_amd64` and `linux_arm64` bundles, `checksums.txt` and `install.sh`.
+Merging the release pull request is the decision to release. `actions-qa-dev release
+next|cut|pending|notes` makes every decision; its package comment states the version policy.
+
 ## Use
 
 ```bash
@@ -24,6 +58,7 @@ go run ./cmd/actions-qa rules            # every active rule, without running it
 go run ./cmd/actions-qa rule-doc <id>    # the page for a rule identifier, offline
 go run ./cmd/actions-qa check            # every lane over the project's files (-t lane[,lane], --format, path…)
 go run ./cmd/actions-qa rule <id> <path> # one rule on one file, only its findings (--format text|agent|json|github)
+git diff --name-only --no-renames main | go run ./cmd/actions-qa scope --event push  # scope=docs|changed|full, and the full-run trigger
 go run ./cmd/actions-qa help
 ```
 
@@ -34,10 +69,11 @@ the registry and a test fails when it is stale (`go test . -run TestTheIdentifie
 its five required sections (in order, outside code fences, none empty), or when a page has no
 rule.
 
-The project's own actionlint configuration (`.github/actionlint.yaml`) is never applied: an ignore
-there would suppress findings with no recorded justification, so the lane hands actionlint an empty
-configuration. (actionlint still parses the file while locating the project, so a malformed one
-fails the lane.) Suppression belongs in the project record, which this build reads and checks but does not
+Of the project's own actionlint configuration (`.github/actionlint.yaml`, or `.yml`), only the
+`self-hosted-runner` labels are applied, so `runs-on` is judged against the runners the project
+declares. An ignore there would suppress findings with no recorded justification, so the lane hands
+actionlint a configuration it writes itself, holding those labels and nothing else. A malformed
+file fails the lane. Suppression belongs in the project record, which this build reads and checks but does not
 yet apply, so a finding is fixed. The lane must be run from the repository root, which holds `.git` and
 `.github/workflows`, and refuses to run anywhere else: actionlint resolves local actions and
 reusable workflows from the project it finds, and from a directory without both it would find a
@@ -95,7 +131,8 @@ ShellCheck's findings; `zizmor`, which audits workflows, actions and the Dependa
 `firstParty`, which checks the record; and two guards against suppression,
 `inlineSuppression` and `nativeSuppressionConfig`, described below) over the files the project
 has and prints every finding. It must be run from the repository root, which holds `.git`: from
-anywhere else it would find nothing and read as clean, so it refuses.
+anywhere else it would find nothing and read as clean, so it refuses. `--file` is the one
+exception: it finds the root itself.
 
 - **Files.** By default: the workflows directly in `.github/workflows`, every `action.yml` or
   `action.yaml` under `.github/actions` and at the root, `.github/dependabot.yml` or
@@ -113,6 +150,17 @@ anywhere else it would find nothing and read as clean, so it refuses.
   `.github/actions-qa-ci.yaml` is refused with exit 2: the record has one name. Every diagnostic is escaped as it is written, and a project record's faults are
   listed one escaped line each, so a name or a line from the repository cannot forge a line or
   move the terminal; a diagnostic that cannot be written is exit 3.
+- **`--file path`** checks one file from any working directory, for an editor or a hook that
+  lints the file just written. The path is absolute or relative to the working directory. The
+  repository is the nearest directory above the file that holds `.git`, whether a directory or
+  the file a worktree or submodule has. The run is made from that root, so its project record's
+  exceptions and its `.github/actionlint.yaml` runner labels apply, and the file is reported by
+  its path in that repository. Only that file is analysed, so no exception is judged stale. A
+  file in no repository, one that does not exist, `--file` given twice or with another path, and
+  `--file` with `--online` are refused with exit 2. With `--format json` the output is a JSON
+  list with one object per finding. Each object carries `id` (the rule), `path` (relative to the
+  repository root), `line`, `col`, `severity`, `message`, `excepted` and `exceptionKey`. The
+  exit codes are those below.
 - **`-t lane[,lane]`** runs only the named lanes (repeatable); an unknown name is refused with
   the lanes there are.
 - **`--format text|agent|json|github`.** With none given, `ACTIONS_QA_FORMAT`, else `text` on a
@@ -217,8 +265,36 @@ Its `analyse.include` section lists patterns of tracked `.yml` and `.yaml` files
 default set that the project wants analysed, such as a template it ships. Each file a pattern
 names is linted by actionlint and guarded against inline suppression as a workflow, or only
 guarded as an action when it is named `action.yml` or `action.yaml`. A pattern that names no
-such file is an `actionsqaci.lintCoverage` finding. The other sections the design gives the
-record arrive with the checks that use them.
+such file is an `actionsqaci.lintCoverage` finding.
+
+Five checks on every workflow hold what starts it, and how often, to a pragmatic CI:
+`actionsqaci.docsOnlyPush` (a push of documentation alone runs nothing: a path filter starts no
+run, or, where the jobs are required checks, a first job running `actions-qa scope` lets every
+other job skip), `actionsqaci.scopedRun` (a QA workflow runs in the scope of the change, and in
+full only on a named trigger the record's `fullRun` section declares; its page is the standard),
+`actionsqaci.pushConcurrency` (runs on `main` collapse), `actionsqaci.workflowRunFanout` (a job
+started by `workflow_run` runs only on the conclusions it names) and `actionsqaci.scheduleBudget`
+(a schedule starts at most hourly runs). The record's `docsOnly` section adds files a docs-only
+change touches (`paths`) and events to check (`events`, `pull_request` beside `push`) to the
+defaults, and its `scheduleBudget.maxRunsPerDay` lowers the budget from 24; neither can narrow a
+check. `docsOnly.inputs` names documentation files the build or the tests read, which a filter
+may take back in, and `docsOnly.exempt` names a workflow that must run for documentation, which
+therefore runs in full on every change and needs no scope gate (a pull-request title check, a
+leak scan). `fullRun.indivisible` names, by workflow and job, a gated job with no partial form (a
+long install) whose only use of the scope is to skip documentation. Each entry states its reason
+and must name a tracked file. Each page says what is read and how.
+
+`actionsqaci.arm64Runner` holds code to arm64: a workflow that a push, a pull request or a merge
+group starts, and that has a job running a `run:` or `uses:` step, runs at least one such job on
+an arm64 runner (a label `arm64` or `aarch64`, the only way a self-hosted runner counts, or a
+`-arm` GitHub-hosted label or an Apple-silicon `macos-*` label, read through each combination of a
+`matrix` as GitHub expands it). An arm64 combination whose failure `continue-on-error` may hide,
+on the job or on every step that runs code beyond preparation (checkout, setup, cache and artifact
+actions), does not count. The check does not tell whether the steps build or test
+anything, so a workflow that builds and tests nothing, or one that must not run on arm64, opts out
+with an exception for that identifier in the record, by path and naming no job, stating why.
+
+The other sections the design gives the record arrive with the checks that use them.
 
 ### Exit codes
 

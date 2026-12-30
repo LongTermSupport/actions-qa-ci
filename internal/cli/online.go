@@ -15,25 +15,29 @@ import (
 // repository has. It exists only in a run that asked to go online.
 const onlineLaneName = "requiredChecksOnline"
 
+// armProtectionLaneName is the lane that checks the protection of the default branch itself. It exists
+// only in a run that asked to go online.
+const armProtectionLaneName = "armProtection"
+
 const defaultAPIAddress = "https://api.github.com"
 
 // onlineLane makes the lane that reads the branch protection from the GitHub API, using the
 // token in GITHUB_TOKEN (or GH_TOKEN), the repository in GITHUB_REPOSITORY and the API at
 // GITHUB_API_URL (GitHub's own by default). The code is ExitOK when the lane could be made.
-func onlineLane(env Env, stderr io.Writer) (check.Lane, int) {
+func onlineLane(env Env, stderr io.Writer) ([]check.Lane, int) {
 	token := os.Getenv("GITHUB_TOKEN")
 	if token == "" {
 		token = os.Getenv("GH_TOKEN")
 	}
 	if token == "" {
-		return check.Lane{}, refusal(stderr, "--online needs a GitHub token in GITHUB_TOKEN (or GH_TOKEN), with permission to read branch protection")
+		return nil, refusal(stderr, "--online needs a GitHub token in GITHUB_TOKEN (or GH_TOKEN), with permission to read branch protection")
 	}
 	repository := os.Getenv("GITHUB_REPOSITORY")
 	if repository == "" {
-		return check.Lane{}, refusal(stderr, "--online needs the repository in GITHUB_REPOSITORY, as owner/name")
+		return nil, refusal(stderr, "--online needs the repository in GITHUB_REPOSITORY, as owner/name")
 	}
 	if err := branchprotection.ValidRepository(repository); err != nil {
-		return check.Lane{}, refusal(stderr, "GITHUB_REPOSITORY is wrong: "+err.Error())
+		return nil, refusal(stderr, "GITHUB_REPOSITORY is wrong: "+err.Error())
 	}
 	address := os.Getenv("GITHUB_API_URL")
 	if address == "" {
@@ -42,7 +46,7 @@ func onlineLane(env Env, stderr io.Writer) (check.Lane, int) {
 
 	client, err := branchprotection.New(address, token, nil)
 	if err != nil {
-		return check.Lane{}, refusal(stderr, fmt.Sprintf("GITHUB_API_URL or the token cannot be used: %v", err))
+		return nil, refusal(stderr, fmt.Sprintf("GITHUB_API_URL or the token cannot be used: %v", err))
 	}
 
 	known := func(id string) bool {
@@ -54,11 +58,17 @@ func onlineLane(env Env, stderr io.Writer) (check.Lane, int) {
 		return client.RequiredContexts(repository, branch)
 	}
 
-	return check.Lane{
+	return []check.Lane{{
 		Name:    onlineLaneName,
 		Selects: func(path string) bool { return path == record.Path },
 		Run:     firstparty.CheckRequiredChecksOnline(known, read),
-	}, ExitOK
+	}, {
+		// About the protection of the project, not one file: it runs whether or not there is a record.
+		Name:    armProtectionLaneName,
+		Subject: record.Path,
+		Selects: func(path string) bool { return path == record.Path },
+		Run:     firstparty.CheckArmProtection(read),
+	}}, ExitOK
 }
 
 // judgeable is which exceptions of the record a run can call stale. An exception for the

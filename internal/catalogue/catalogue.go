@@ -108,6 +108,57 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Guard:   true,
 		},
 		{
+			// What starts a workflow, and how often: the trigger-hygiene checks.
+			Name:    "docsOnlyPush",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckDocsOnlyPush(known),
+			Covers:  check.Workflows,
+		},
+		{
+			// The record's docsOnly inputs and exempt entries each name something real.
+			Name:    "docsOnlyRecord",
+			Selects: func(path string) bool { return path == record.Path },
+			Run:     firstparty.CheckDocsOnlyPush(known),
+		},
+		{
+			// A QA workflow runs in the scope of the change, in full only on a named trigger.
+			Name:    "scopedRun",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckScopedRun(known),
+			Covers:  check.Workflows,
+		},
+		{
+			// The record's fullRun.indivisible entries each name a real indivisible job.
+			Name:    "scopedRunRecord",
+			Selects: func(path string) bool { return path == record.Path },
+			Run:     firstparty.CheckScopedRun(known),
+		},
+		{
+			Name:    "pushConcurrency",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckPushConcurrency,
+			Covers:  check.Workflows,
+		},
+		{
+			Name:    "workflowRunFanout",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckWorkflowRunFanout,
+			Covers:  check.Workflows,
+		},
+		{
+			Name:    "scheduleBudget",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckScheduleBudget(known),
+			Covers:  check.Workflows,
+		},
+		{
+			// A workflow a code change starts builds and tests on arm64 as well.
+			Name:    "arm64Runner",
+			Selects: check.IsWorkflow,
+			Run:     firstparty.CheckArm64Runner,
+			Covers:  check.Workflows,
+		},
+		{
 			Name:    "nativeSuppressionConfig",
 			Selects: check.IsNativeSuppressionConfig,
 			Run:     firstparty.CheckNativeSuppressionConfig,

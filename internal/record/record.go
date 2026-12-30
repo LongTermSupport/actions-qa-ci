@@ -62,6 +62,10 @@ type document struct {
 	Templates  []*Template      `yaml:"templates"`
 	Required   []*RequiredCheck `yaml:"requiredChecks"`
 	Exceptions []*Exception     `yaml:"exceptions"`
+
+	DocsOnly       *docsOnlyDocument       `yaml:"docsOnly"`
+	ScheduleBudget *scheduleBudgetDocument `yaml:"scheduleBudget"`
+	FullRun        *fullRunDocument        `yaml:"fullRun"`
 }
 
 // maxSize bounds a record: a file a person wrote is nowhere near it.
@@ -79,6 +83,12 @@ type Record struct {
 	// RequiredChecks are the status check contexts the project requires before a merge.
 	RequiredChecks []RequiredCheck `yaml:"requiredChecks"`
 	Exceptions     []Exception     `yaml:"exceptions"`
+	// DocsOnly says what a docs-only change is, for actionsqaci.docsOnlyPush.
+	DocsOnly DocsOnly `yaml:"-"`
+	// ScheduleBudget bounds a scheduled workflow's runs a day, for actionsqaci.scheduleBudget.
+	ScheduleBudget ScheduleBudget `yaml:"-"`
+	// FullRun says when a QA workflow runs its full suite, for actionsqaci.scopedRun.
+	FullRun FullRun `yaml:"-"`
 }
 
 // Template is a source file and the copies of it the project keeps, each of which has to be
@@ -189,6 +199,13 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 			len(doc.Exceptions), len(doc.Templates), len(doc.Required), len(doc.Analyse.Unanalysed), len(doc.Analyse.Include),
 			len(layout.lines), len(layout.templateLines), len(layout.requiredLines), len(layout.unanalysedLines), len(layout.includeLines)))
 	}
+	if len(layout.docsOnlyInputLines) != doc.DocsOnly.writtenInputs() || len(layout.docsOnlyExemptLines) != doc.DocsOnly.writtenExempt() {
+		return nil, invalid(fmt.Sprintf("cannot match %d docsOnly inputs and %d exempt entries to their %d and %d lines",
+			doc.DocsOnly.writtenInputs(), doc.DocsOnly.writtenExempt(), len(layout.docsOnlyInputLines), len(layout.docsOnlyExemptLines)))
+	}
+	if len(layout.indivisibleLines) != doc.FullRun.writtenIndivisible() {
+		return nil, invalid(fmt.Sprintf("cannot match %d fullRun indivisible entries to their %d lines", doc.FullRun.writtenIndivisible(), len(layout.indivisibleLines)))
+	}
 
 	rec := &Record{
 		Version:        doc.Version,
@@ -200,7 +217,14 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 			Unanalysed: make([]Unanalysed, 0, len(doc.Analyse.Unanalysed)),
 		},
 	}
-	var faults []string
+	budget, faults := scheduleBudgetFrom(doc.ScheduleBudget, layout.scheduleBudgetWritten)
+	rec.ScheduleBudget = budget
+	fullRun, nullIndivisible := fullRunFrom(doc.FullRun, layout.fullRunWritten, layout.indivisibleLines)
+	rec.FullRun = fullRun
+	faults = append(faults, nullIndivisible...)
+	docsOnly, nullEntries := docsOnlyFrom(doc.DocsOnly, layout.docsOnlyInputLines, layout.docsOnlyExemptLines)
+	rec.DocsOnly = docsOnly
+	faults = append(faults, nullEntries...)
 	if layout.versionTag != "" && layout.versionTag != "!!int" && layout.versionTag != "!!str" {
 		faults = append(faults, fmt.Sprintf("version must be a whole number or text, not %s", layout.versionTag))
 	}
@@ -278,11 +302,20 @@ type layout struct {
 	unanalysedLines []int
 	// includeLines are the lines of the entries of analyse.include.
 	includeLines []int
+	// docsOnlyInputLines and docsOnlyExemptLines are the lines of the entries of docsOnly.inputs
+	// and docsOnly.exempt.
+	docsOnlyInputLines, docsOnlyExemptLines []int
 	// templateCopies is how many entries each template's copies list is written with, or -1
 	// where it is not a list. The decoder turns a null entry into nothing, so only the node
 	// tree can say that one was written.
 	templateCopies []int
 	versionTag     string
+	// scheduleBudgetWritten says the scheduleBudget key is there, even with nothing under it.
+	scheduleBudgetWritten bool
+	// fullRunWritten says the fullRun key is there, even with nothing under it.
+	fullRunWritten bool
+	// indivisibleLines are the lines of the entries of fullRun.indivisible.
+	indivisibleLines []int
 }
 
 // writtenCopies is the number of entries in a template's copies list as written, or -1.
@@ -319,9 +352,17 @@ func readLayout(data []byte) (layout, error) {
 			if top[i+1].Kind == yaml.ScalarNode {
 				found.versionTag = top[i+1].ShortTag()
 			}
+		case "scheduleBudget":
+			found.scheduleBudgetWritten = true
+		case "fullRun":
+			found.fullRunWritten = true
+			found.indivisibleLines = writtenEntries(top[i+1], "indivisible")
 		case "analyse":
 			found.unanalysedLines = writtenEntries(top[i+1], "unanalysed")
 			found.includeLines = writtenEntries(top[i+1], "include")
+		case "docsOnly":
+			found.docsOnlyInputLines = writtenEntries(top[i+1], "inputs")
+			found.docsOnlyExemptLines = writtenEntries(top[i+1], "exempt")
 		case "exceptions":
 			if top[i+1].Kind != yaml.SequenceNode {
 				continue
@@ -409,6 +450,8 @@ func (r *Record) faults(known func(id string) bool) []string {
 	faults = append(faults, includeFaults(r.Analyse.Include)...)
 	faults = append(faults, templateFaults(r.Templates)...)
 	faults = append(faults, requiredCheckFaults(r.RequiredChecks)...)
+	faults = append(faults, triggerFaults(r.DocsOnly, r.ScheduleBudget)...)
+	faults = append(faults, fullRunFaults(r.FullRun)...)
 
 	for i, e := range r.Exceptions {
 		if e.null {

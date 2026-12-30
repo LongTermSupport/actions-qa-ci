@@ -22,9 +22,9 @@ const (
 // Rules returns the first-party checks. known says whether an identifier belongs to a defence
 // of this build, which the record's exceptions have to name.
 func Rules(known func(id string) bool) []registry.Rule {
-	return []registry.Rule{{
+	rules := []registry.Rule{{
 		ID:      UnjustifiedException,
-		Summary: "Every exception in the project record states a hazard, a scope and a decision, and every unanalysed file a hazard and a scope, none of them generic",
+		Summary: "Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job a reason, none of them generic",
 		Check:   CheckRecord(known),
 	}, {
 		// Reported by `check` when it has run every lane over every file: an exception can be
@@ -47,7 +47,8 @@ func Rules(known func(id string) bool) []registry.Rule {
 		ID:      RequiredChecks,
 		Summary: "Every status check the project record requires is the name of a job in a workflow triggered on pull_request",
 		Check:   CheckRequiredChecks(known),
-	}, lintCoverageRule(known)}
+	}, lintCoverageRule(known), arm64RunnerRule(), armProtectionRule()}
+	return append(rules, TriggerRules(known)...)
 }
 
 // CheckRecord is the check on the project record at a path: a finding for each justification
@@ -92,6 +93,33 @@ func CheckRecord(known func(id string) bool) func(path string) ([]finding.Findin
 				}
 				if err := f.Validate(); err != nil {
 					return nil, fmt.Errorf("the justification check produced a finding that cannot be reported: %w", err)
+				}
+				found = append(found, f)
+			}
+		}
+		for i, input := range rec.DocsOnly.Inputs {
+			for _, fault := range input.Faults() {
+				f, err := newFinding(UnjustifiedException, path, input.Line, 1, fmt.Sprintf("%s of docsOnly input %d (%s) %s", fault.Field, i+1, input.Path, fault.Reason))
+				if err != nil {
+					return nil, err
+				}
+				found = append(found, f)
+			}
+		}
+		for i, e := range rec.DocsOnly.Exempt {
+			for _, fault := range e.Faults() {
+				f, err := newFinding(UnjustifiedException, path, e.Line, 1, fmt.Sprintf("%s of docsOnly exempt entry %d (%s) %s", fault.Field, i+1, e.Workflow, fault.Reason))
+				if err != nil {
+					return nil, err
+				}
+				found = append(found, f)
+			}
+		}
+		for i, j := range rec.FullRun.Indivisible {
+			for _, fault := range j.Faults() {
+				f, err := newFinding(UnjustifiedException, path, max(j.Line, 1), 1, fmt.Sprintf("%s of fullRun indivisible entry %d (job %s of %s) %s", fault.Field, i+1, j.Job, j.Workflow, fault.Reason))
+				if err != nil {
+					return nil, err
 				}
 				found = append(found, f)
 			}

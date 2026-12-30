@@ -59,8 +59,10 @@ func TestAnOrdinaryRunLeavesAProjectLaneToTheFilesItIsGiven(t *testing.T) {
 
 func TestAProjectLaneThatFailsStopsTheRunNamingTheSubject(t *testing.T) {
 	boom := errors.New("boom")
-	lane := check.Lane{Name: "project", Subject: subject, Selects: func(string) bool { return false },
-		Run: func(string) ([]finding.Finding, error) { return nil, boom }}
+	lane := check.Lane{
+		Name: "project", Subject: subject, Selects: func(string) bool { return false },
+		Run: func(string) ([]finding.Finding, error) { return nil, boom },
+	}
 
 	found, err := check.RunProject([]check.Lane{lane}, nil)
 
