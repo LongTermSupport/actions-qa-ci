@@ -12,10 +12,10 @@ import (
 const artefactRetentionID = finding.ToolPrefix + ".artefactRetention"
 
 // The days an artefact may be kept: up to DefaultRetentionDays with nothing recorded, and never
-// more than maxRetentionDays, the most GitHub keeps one.
+// more than MaxRetentionDays, the most GitHub keeps one.
 const (
 	DefaultRetentionDays = 2
-	maxRetentionDays     = 400
+	MaxRetentionDays     = 400
 )
 
 // RetentionEntry says why one job, or one composite action, keeps an artefact longer than
@@ -86,20 +86,22 @@ func retentionFaults(entries []RetentionEntry) []string {
 			continue // reported once, by retentionFrom
 		}
 		where := fmt.Sprintf("artefactRetention: entry %d (line %d)", i+1, e.Line)
-		action := isActionFilePath(e.Path)
+		// analyse.include can have a file judged wherever it is, so any path of the right name can
+		// be recorded. A file in the workflows directory is a workflow whatever it is called.
+		action := isActionName(e.Path) && !isWorkflowPath(e.Path)
 		switch problem := pathProblem(e.Path); {
 		case e.Path == "":
 			faults = append(faults, where+": path is missing")
 		case problem != "":
 			faults = append(faults, fmt.Sprintf("%s: path %q %s", where, e.Path, problem))
-		case !action && !isWorkflowPath(e.Path):
-			faults = append(faults, fmt.Sprintf("%s: %q is neither a workflow nor an action file", where, e.Path))
+		case !strings.HasSuffix(e.Path, ".yml") && !strings.HasSuffix(e.Path, ".yaml"):
+			faults = append(faults, fmt.Sprintf("%s: %q is not a .yml or .yaml file, so it is neither a workflow nor an action", where, e.Path))
 		case action && e.Job != "":
 			faults = append(faults, where+": an action file has no job; remove job")
 		case !action && e.Job == "":
 			faults = append(faults, where+": job is missing; name the job by its id")
-		case e.Days <= DefaultRetentionDays || e.Days > maxRetentionDays:
-			faults = append(faults, fmt.Sprintf("%s: days must be from %d to %d; up to %d needs no entry", where, DefaultRetentionDays+1, maxRetentionDays, DefaultRetentionDays))
+		case e.Days <= DefaultRetentionDays || e.Days > MaxRetentionDays:
+			faults = append(faults, fmt.Sprintf("%s: days must be from %d to %d; up to %d needs no entry", where, DefaultRetentionDays+1, MaxRetentionDays, DefaultRetentionDays))
 		case listed[[2]string{e.Path, e.Job}]:
 			faults = append(faults, where+": the same path and job are listed twice")
 		}
@@ -109,10 +111,9 @@ func retentionFaults(entries []RetentionEntry) []string {
 	return faults
 }
 
-// isActionFilePath says whether a repository-relative path is an action file the toolchain
-// analyses.
-func isActionFilePath(file string) bool {
+// isActionName says whether a file is named as an action is.
+func isActionName(file string) bool {
 	name := path.Base(file)
 
-	return (name == "action.yml" || name == "action.yaml") && (path.Dir(file) == "." || strings.HasPrefix(file, ".github/actions/"))
+	return name == "action.yml" || name == "action.yaml"
 }

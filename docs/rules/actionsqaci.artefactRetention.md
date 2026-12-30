@@ -39,8 +39,10 @@ artefactRetention:
     reason: "The publishing job waits for a manual approval that can take up to two weeks"
 ```
 
-`days` is the most that job may ask for, so raising the step above it is a finding again. A
-composite action is named by `path` alone. A missing or generic reason is reported by
+`days` is the most that job may ask for, from 3 to 400, so raising the step above it is a finding
+again. A composite action is named by `path` alone; a file that `analyse.include` has judged is
+named the same way, wherever it is. The entries are listed with the defences by `actions-qa rules`
+and in the agent summary. A missing or generic reason is reported by
 `actionsqaci.unjustifiedException`, and an entry no step needs is a finding of this rule.
 
 ## Exceptions

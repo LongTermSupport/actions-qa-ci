@@ -7,8 +7,8 @@
 - `actionsqaci.artefactRetention`: a step that uploads a build artefact says it is kept for one
   or two days, or the project record says why longer
   ([issue 113](https://github.com/LongTermSupport/actions-qa-ci/issues/113)). **Upgrading brings
-  this finding on existing steps:** every `actions/upload-artifact` step with no `retention-days`
-  is reported. The one-line fix is `retention-days: 1` under the step's `with:`. To keep an
+  this finding on existing steps:** every `actions/upload-artifact` step is reported whose
+  `retention-days` is unset, `0`, more than 2 or an expression. The one-line fix is `retention-days: 1` under the step's `with:`. To keep an
   artefact longer, add an `artefactRetention` entry to `.github/actions-qa-ci.yml` with its
   `path`, `job`, `days` and `reason`.
 - `actionsqaci.eventConcurrencyKey`: a workflow that a push to a branch and a `pull_request` both
