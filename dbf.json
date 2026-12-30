@@ -27,6 +27,10 @@
       "description": "actionlint's credentials kind is dropped in favour of zizmor's hardcoded-container-credentials, which does not report a container or service password made of two or more expressions, in either order (${{ secrets.A }}${{ 'x' }}, ${{ 'x' }}${{ secrets.A }}), or an empty one (null, ~)."
     },
     {
+      "id": "self-repository-call-inputs-not-checked",
+      "description": "actionlint predates the uses: $/path form: the lane drops its false refusal of it, and the inputs, outputs and secrets of an action or reusable workflow called that way are not checked against its definition, as they are for ./path."
+    },
+    {
       "id": "actionlint-runs-in-process",
       "description": "`check` runs the actionlint lane in a child process with a time limit, so a workflow that crashes its parser or never finishes is exit 4; but the `rule` harness still runs actionlint inside its own process, so a workflow built to recurse without bound (a million nested parentheses) ends `rule` with the Go runtime's own exit code 2, and one built to be slow runs there without a time bound."
     },
@@ -45,6 +49,62 @@
     {
       "id": "workflow-second-document-unread",
       "description": "A workflow file holding a second YAML document is analysed on its first document only, and the second is not read; whether GitHub accepts such a file is not confirmed, so it stays a gap until the lint-coverage check (phase 6) decides it."
+    },
+    {
+      "id": "push-concurrency-default-branch-is-main",
+      "description": "actionsqaci.pushConcurrency takes a push to main to be a push to the default branch. The repository's real default branch is not read, so a workflow that pushes only to a default branch with another name is not checked."
+    },
+    {
+      "id": "push-concurrency-condition-not-evaluated",
+      "description": "actionsqaci.pushConcurrency accepts a per-run value in a concurrency group only in the second arm of github.event_name == 'pull_request' && <shared> || <per run>, with cancel-in-progress exactly ${{ github.event_name == 'pull_request' }}. Both are matched as text with whitespace removed, not evaluated, so an equivalent expression written another way is reported, and a first arm that is falsy at run time (making a pull request's group per run too) is not."
+    },
+    {
+      "id": "docs-only-input-reinclusion-not-checked",
+      "description": "actionsqaci.docsOnlyPush stops treating a docsOnly.inputs file as documentation, so a workflow's filter may take it back in, but nothing checks that any workflow does: an input that no push-triggered workflow re-includes is a build input whose change starts no run."
+    },
+    {
+      "id": "scoped-run-expressions-not-evaluated",
+      "description": "actionsqaci.docsOnlyPush and actionsqaci.scopedRun read the actions-qa scope gate's wiring as text with whitespace removed: a job skips documentation when it needs the gate and its if: names the gate's output (needs.<gate>.outputs.<output>), and a job reads the scope when the output reaches a with, a script (scoped-run-scripts-read-by-line), or an if: that compares it with == or != with 'full' or 'changed' in every branch of an ||, on a job or step that does work. Expressions are not evaluated, so an if: that compares the scope and is true whatever it is, or never true, by other means (an && with a constant such as false, a comparison that cannot fail) is taken as choosing work, and one that tests the scope with contains() is not, so an if: that names the output and still runs for documentation (through another branch of an ||) is taken as skipping, one that reads the output with the index syntax (needs['gate']) is reported, and whether a scoped run does less than a full one is not seen."
+    },
+    {
+      "id": "scoped-run-scripts-read-by-line",
+      "description": "actionsqaci.scopedRun reads a run: script line by line, not as a shell would, to tell a read of the scope that chooses work from a nominal one: a line is split at ;, &&, || and | outside quotes, a command is a print or no-op by the base name of its first word after command, builtin, env, exec or nohup (echo, printf, :, true, false, sleep, cat, tee, break, continue, return), a test ([, [[, test) chooses work when it names full or changed and a command that does work is chained after it with && or ||, or sits in the if or loop it opens, and a case when such a command sits in an arm whose pattern names full or changed, and an assignment, a $GITHUB_ENV write or a $GITHUB_OUTPUT write carries the scope on. Any other command counts as work, exit included. A command that does work whatever the scope (an if whose branches both run the same thing, a test of full that is always true by other means, a function or alias that only prints, a command named through a variable, a heredoc, eval, a command substitution that discards it) is taken as chosen by it; a case pattern with alternatives (docs|other) on a line of its own is split at the |, so its first alternative is judged under the arm before it; an if or loop nested inside another on one line ends the outer one at its own fi or done, so work after it on that line is not seen as chosen; a script file the step runs is not read, so a variable it takes from the environment unnamed on the run: line is not seen and the step is reported; a reusable workflow or action given the scope through with:, or an action given it in its step's env:, is not read either, so an input or a variable it ignores (an actions/github-script that only logs process.env.SCOPE) is taken as used; and a step output is followed within its job only, not through a job output to another job."
+    },
+    {
+      "id": "scoped-run-publish-jobs-not-judged",
+      "description": "actionsqaci.scopedRun refuses an if: that reads what started the run (github.event_name, github.ref, github.ref_name, github.ref_type, github.head_ref, github.base_ref, github.event.*) only on a job that names the actions-qa scope gate in its needs, and on that job's steps. A job that does not, such as a publish or release job that needs the QA jobs, may decide on the tag or branch by itself; so may a job in a QA workflow with no gate at all, which is reported once for the missing gate. Extra QA work placed in such a job runs outside the named triggers unseen."
+    },
+    {
+      "id": "workflow-run-condition-not-evaluated",
+      "description": "actionsqaci.workflowRunFanout reads a job's if: as text: a comparison of github.event.workflow_run.conclusion with == or contains() is an allowlist and one with != or !contains() a denylist. The expression is not evaluated, so a condition that names the conclusion with == and is still true for a cancelled run through another branch of an || is taken as gated."
+    },
+    {
+      "id": "arm64-runner-reusable-calls-not-judged",
+      "description": "actionsqaci.arm64Runner does not judge a job that calls a reusable workflow (jobs.<id>.uses), because its runner is chosen in the called workflow, which is not read; a workflow whose only step-running jobs are such calls is no finding, so a called workflow that runs only on amd64 is not seen from its caller."
+    },
+    {
+      "id": "arm64-runner-called-only-workflows-not-judged",
+      "description": "actionsqaci.arm64Runner does not judge a workflow whose only trigger is workflow_call, because its runner usually comes from the caller's inputs, which are not read; a called workflow that runs only on amd64 is seen only if its caller runs steps of its own."
+    },
+    {
+      "id": "arm64-runner-job-condition-not-evaluated",
+      "description": "actionsqaci.arm64Runner does not read a job's or a step's if:. An arm64 job whose condition is false on every run, or whose only visible step that runs code never runs, satisfies the check although nothing ever runs it on arm64. Whether a condition can be true cannot be decided statically in general."
+    },
+    {
+      "id": "arm64-runner-third-party-preparation-counts-as-code",
+      "description": "actionsqaci.arm64Runner treats only actions/checkout, actions/setup-*, actions/cache and actions/upload-artifact or download-artifact as preparation. Any other action step, such as a third-party toolchain installer (dtolnay/rust-toolchain, say), counts as running code, so an arm64 job whose test step has continue-on-error still satisfies the check when such a step sits beside it, and the hidden arm64 failure is not reported."
+    },
+    {
+      "id": "release-sbom-absent",
+      "description": "A release publishes the two bundles, checksums.txt and install.sh, but no SBOM: the bundle's contents are named only by the manifest the program embeds and the licences it carries."
+    },
+    {
+      "id": "release-attestation-absent",
+      "description": "A release's bundles carry no GitHub artifact attestation, so `gh attestation verify` has nothing to check; a bundle is verified by the sha256 that install.sh holds, which comes from the same release."
+    },
+    {
+      "id": "version-pin-not-checked",
+      "description": "actionsqaci.versionPin, the check that the project record's version equals the running program's, is not built: the program does not know its own release, and the composite action installs the release named by its VERSION file or its version input instead."
     },
     {
       "id": "conformance-reading-unconfirmed",

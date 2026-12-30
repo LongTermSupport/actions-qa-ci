@@ -108,9 +108,61 @@ jobs:
           path: ${{ runner.temp }}/proposal
           if-no-files-found: error
 
+  # The same checks of the proposed change on arm64, where a release ships its own bundle: a tool
+  # version that fails only there must not be proposed.
+  check-arm64:
+    name: Check the proposal on arm64
+    needs: bump
+    if: needs.bump.outputs.changed == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the proposal
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proposal
+          path: ${{ runner.temp }}/proposal
+
+      - name: Apply the proposal
+        run: |
+          cp "$RUNNER_TEMP/proposal/manifest.json" internal/toolchain/manifest.json
+          cp "$RUNNER_TEMP/proposal/CHANGELOG.md" CHANGELOG.md
+          cp "$RUNNER_TEMP/proposal/go.mod" go.mod
+          cp "$RUNNER_TEMP/proposal/go.sum" go.sum
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Fetch the pinned third-party binaries
+        run: go run ./cmd/actions-qa-dev fetch bin
+
+      - name: Test
+        run: go test ./...
+
+      - name: Check this repository with its own program
+        env:
+          ACTIONS_QA_CI_TOOLS_DIR: ${{ github.workspace }}/bin
+        run: go run ./cmd/actions-qa check --format agent
+
   propose:
     name: Open or update the pull request
-    needs: bump
+    needs: [bump, check-arm64]
     if: needs.bump.outputs.changed == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -137,15 +189,23 @@ jobs:
           cp "$RUNNER_TEMP/proposal/CHANGELOG.md" CHANGELOG.md
           cp "$RUNNER_TEMP/proposal/go.mod" go.mod
           cp "$RUNNER_TEMP/proposal/go.sum" go.sum
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b chore/update-tools
-          git add internal/toolchain/manifest.json go.mod go.sum CHANGELOG.md
-          git commit -m "Move the pinned tools to their latest releases" -m "$(cat "$RUNNER_TEMP/proposal/bump-report.txt")"
-          credentials="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          echo "::add-mask::$credentials"
+          files="internal/toolchain/manifest.json go.mod go.sum CHANGELOG.md"
+          base="$(git rev-parse HEAD)"
           # The branch belongs to this workflow and is rebuilt from the default branch each run.
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $credentials" push --force origin chore/update-tools
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/chore/update-tools" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/chore/update-tools" -f sha="$base" -F force=true > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/chore/update-tools -f sha="$base" > /dev/null
+          fi
+          # A commit made through the API is signed by GitHub, which the protection of main requires
+          # of every commit of a pull request; a commit pushed with git here would be unsigned.
+          additions='[]'
+          for file in $files; do
+            additions="$(jq --arg path "$file" --arg contents "$(base64 -w0 "$file")" '. + [{path: $path, contents: $contents}]' <<< "$additions")"
+          done
+          jq -n --arg repo "$GITHUB_REPOSITORY" --arg head "$base" --arg headline "Move the pinned tools to their latest releases" --arg body "$(cat "$RUNNER_TEMP/proposal/bump-report.txt")" --argjson additions "$additions" \
+            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }", variables: {input: {branch: {repositoryNameWithOwner: $repo, branchName: "chore/update-tools"}, expectedHeadOid: $head, message: {headline: $headline, body: $body}, fileChanges: {additions: $additions}}}}' \
+            | gh api graphql --input - > /dev/null
 
       - name: Open the pull request, or bring the open one up to date
         env:
@@ -160,8 +220,9 @@ jobs:
             echo '```'
             echo
             echo "The change was checked with formatting, vet, the tests and this repository's own"
-            echo "check before it was proposed ($RUN_URL). The CI workflow does not run on a pull"
-            echo "request opened with the workflow token. This workflow does not merge it."
+            echo "check before it was proposed ($RUN_URL). A pull request opened with the workflow"
+            echo "token starts no CI: close and reopen it to start the required checks. This workflow"
+            echo "does not merge it."
           } > "$RUNNER_TEMP/body.md"
           number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head chore/update-tools --state open --json number --jq '.[0].number')"
           if [ -n "$number" ]; then
@@ -172,8 +233,8 @@ jobs:
 
   report-failure:
     name: Report a failed update
-    needs: [bump, propose]
-    if: ${{ always() && (needs.bump.result == 'failure' || needs.propose.result == 'failure') }}
+    needs: [bump, check-arm64, propose]
+    if: ${{ always() && (needs.bump.result == 'failure' || needs.check-arm64.result == 'failure' || needs.propose.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

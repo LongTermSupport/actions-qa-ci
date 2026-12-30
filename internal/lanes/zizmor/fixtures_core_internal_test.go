@@ -1,5 +1,9 @@
 package zizmor
 
+// checkoutV7Pin is a checkout release that refuses fork code on a privileged trigger unless told
+// otherwise.
+const checkoutV7Pin = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.0"
+
 func init() {
 	addFixtures(map[string]pair{
 		"template-injection": {
@@ -22,6 +26,15 @@ func init() {
 			red: single("name: x\non: pull_request_target\npermissions: {}\nconcurrency:\n  group: x-${{ github.ref }}\n  cancel-in-progress: true\n" +
 				jobWith("", cleanSteps)),
 			green:     clean(),
+			atDefault: true,
+		},
+		"unsafe-checkout": {
+			red: single("name: x\non: pull_request_target\npermissions: {}\nconcurrency:\n  group: x-${{ github.ref }}\n  cancel-in-progress: true\n" +
+				jobWith("", "      - name: checkout\n        uses: "+checkoutV7Pin+"\n        with:\n          persist-credentials: false\n          allow-unsafe-pr-checkout: true\n")),
+			green: clean(),
+			// The audit reads only a workflow with a privileged trigger, which dangerous-triggers
+			// reports of itself.
+			alsoFires: []string{"dangerous-triggers"},
 			atDefault: true,
 		},
 		"unpinned-uses": {

@@ -194,6 +194,10 @@ func TestEveryAuditThePinnedZizmorHasIsOneTheListNames(t *testing.T) {
 	}
 	for _, match := range sources {
 		name := strings.ReplaceAll(string(match[1]), "_", "-")
+		// zizmor reports the audit in this source file under another name.
+		if name == "dangerous-checkout" {
+			name = "unsafe-checkout"
+		}
 		if name != "mod" && !known[name] {
 			t.Errorf("the pinned zizmor has an audit %q that the list does not: add it, with a page and a fixture pair", name)
 		}
