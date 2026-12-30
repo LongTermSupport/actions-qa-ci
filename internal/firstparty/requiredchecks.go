@@ -28,11 +28,11 @@ const workflowDirectory = ".github/workflows"
 type job struct {
 	workflow    string
 	id          string
-	name        string // as written; empty when the job has no name
-	pullRequest bool   // its workflow is triggered on pull_request
-	expression  bool   // its name holds an expression
-	matrix      bool   // it runs a matrix, so each check run's name has a suffix
-	reusable    bool   // it calls a reusable workflow, so its check runs are named under its own name
+	name        string  // as written; empty when the job has no name
+	pullRequest bool    // its workflow is triggered on pull_request
+	expression  bool    // its name holds an expression
+	matrix      bool    // it runs a matrix, so each check run's name has a suffix
+	reusable    bool    // it calls a reusable workflow, so its check runs are named under its own name
 	on          trigger // its workflow's pull_request trigger, with the filters it states
 }
 
