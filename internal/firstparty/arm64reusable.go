@@ -157,18 +157,38 @@ func inputValues(config, job *yaml.Node, l leg) map[string]*yaml.Node {
 		if value == nil || (value.Kind == yaml.ScalarNode && strings.Contains(value.Value, "${{")) {
 			continue
 		}
-		if kind == "string" && value.Kind == yaml.ScalarNode {
-			text := *value
-			if text.ShortTag() == "!!null" {
-				text.Value = ""
-			}
-			text.Tag = "!!str"
-			value = &text
+		if typed, ok := asDeclared(value, kind); ok {
+			values[name] = typed
 		}
-		values[name] = value
 	}
 
 	return values
+}
+
+// asDeclared is a value as an input of the declared type holds it. The second result is false
+// for a boolean or a number written as something else: GitHub does not run such a call, and a
+// guess at what the value means could pass a job that never runs on arm64. A string is one
+// however it is written.
+func asDeclared(value *yaml.Node, kind string) (*yaml.Node, bool) {
+	if _, typed := emptyInputs[kind]; !typed {
+		return value, true
+	}
+	if value.Kind != yaml.ScalarNode {
+		return nil, false
+	}
+	switch tag := value.ShortTag(); kind {
+	case "boolean":
+		return value, tag == "!!bool"
+	case "number":
+		return value, tag == "!!int" || tag == "!!float"
+	}
+	text := *value
+	if text.ShortTag() == "!!null" {
+		text.Value = ""
+	}
+	text.Tag = "!!str"
+
+	return &text, true
 }
 
 // emptyInputs is what GitHub gives an input that is not passed and has no default, by its type.
