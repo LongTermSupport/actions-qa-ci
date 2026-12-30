@@ -11,6 +11,10 @@
 
 ### Changed
 
+- `actionsqaci.arm64Runner` judges a call to a `workflow_call`-only workflow of the same
+  repository, with the inputs the call gives it
+  ([issue 107](https://github.com/LongTermSupport/actions-qa-ci/issues/107)). Expect new findings
+  where the called jobs do not run on arm64.
 - `shellcheck` moves from v0.11.0 to v0.12.0.
 - `zizmor` moves from 1.32.0 to 1.33.1.
 

@@ -7,10 +7,16 @@ or a pull request, and equally a schedule, a manual run, a release or `workflow_
 steps when it has a step with `run:` or `uses:`. The check does not try to tell whether those steps
 build or test anything: building and testing is why the rule exists, not what it reads. Arm64 is
 the default and leaving it out is an explicit decision: a job that must not run there takes an
-exception with its reason (see Exceptions). A workflow that only another workflow calls
-(`workflow_call` alone) is not judged, its runner coming from the caller's inputs; a workflow with
-a `workflow_call` and another trigger is. A job that calls a reusable workflow is not judged, nor
-is one with no step.
+exception with its reason (see Exceptions). A job with no step is not judged.
+
+A workflow that only another workflow calls (`workflow_call` alone) is judged from the jobs that
+call it, by the path `./.github/workflows/<name>` or `$/.github/workflows/<name>`, through any
+chain of calls; a workflow with a `workflow_call` and another trigger is judged by itself. An
+`inputs.<name>` that is a whole value takes what the call passes, a value of the calling job's
+matrix among them, or else the input's default. Each called job that runs steps must run on arm64
+in some combination of the calling job's matrix; one that does not is reported at the calling
+job's key, and an exception for it names the calling workflow and job. A call to a workflow of
+another repository is not judged.
 
 A runner is arm64 when one of its labels, compared without regard to case, is:
 
@@ -117,7 +123,7 @@ First-party. The GitHub-hosted runner labels are those of "GitHub-hosted runners
 runners" (<https://docs.github.com/en/actions/reference/runners/larger-runners>), and the matrix
 is expanded as "Running variations of jobs in a workflow" describes
 (<https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations>).
-What is not read is declared in `dbf.json`: a job that calls a reusable workflow, whose runner is
-chosen in the called workflow (`arm64-runner-reusable-calls-not-judged`); and a job's or a step's
+What is not read is declared in `dbf.json`: a call to a workflow of another repository, whose
+runner is chosen there (`arm64-runner-reusable-calls-not-judged`); and a job's or a step's
 `if:`, so an arm64 job that no push or pull request runs still counts
 (`arm64-runner-job-condition-not-evaluated`).
