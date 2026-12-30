@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.7 — 2026-12-30
+
 ### Fixed
 
 - `actionsqaci.requiredChecks` no longer passes a `branches` filter that leaves `main` out only
