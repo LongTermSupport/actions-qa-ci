@@ -1,6 +1,7 @@
 package firstparty
 
 import (
+	"errors"
 	"math"
 	"regexp"
 	"strconv"
@@ -114,19 +115,58 @@ func asNumber(node *yaml.Node) float64 {
 	if node == nil {
 		return 0
 	}
-	text := node.Value
 	if isText(node) {
-		if text = strings.TrimSpace(text); text == "" {
-			return 0
-		}
-	} else if number, word := plainWords[text]; word {
+		return stringNumber(node.Value)
+	}
+	if number, word := plainWords[node.Value]; word {
 		return number
 	}
-	if number, ok := githubNumber(text); ok {
+	if number, ok := githubNumber(node.Value); ok {
 		return number
 	}
 
 	return math.NaN()
+}
+
+// stringNumber is a string as an expression converts it to a number (actions/runner,
+// ExpressionUtility.ParseNumber), which is not how the YAML reader reads one: infinity is
+// spelled out, and .inf is no number. NaN when the string is none.
+func stringNumber(text string) float64 {
+	text = strings.TrimSpace(text)
+	switch strings.ToLower(text) {
+	case "":
+		return 0
+	case "infinity", "+infinity":
+		return math.Inf(1)
+	case "-infinity":
+		return math.Inf(-1)
+	}
+	if number, ok := prefixedNumber(text); ok {
+		return number
+	}
+	if !decimalNumber.MatchString(text) {
+		return math.NaN()
+	}
+	// Out of range is an infinity, which ParseFloat returns with its error.
+	number, err := strconv.ParseFloat(text, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return math.NaN()
+	}
+
+	return number
+}
+
+// prefixedNumber is a hexadecimal (0x) or octal (0o) number.
+func prefixedNumber(text string) (float64, bool) {
+	for prefix, base := range map[string]int{"0x": 16, "0o": 8} {
+		if digits, ok := strings.CutPrefix(text, prefix); ok {
+			whole, err := strconv.ParseUint(digits, base, 64)
+
+			return float64(whole), err == nil
+		}
+	}
+
+	return 0, false
 }
 
 // decimalNumber is a number in decimal: a leading zero does not make it octal, and it takes no
@@ -135,12 +175,8 @@ var decimalNumber = regexp.MustCompile(`^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][
 
 // githubNumber is the number a text is to GitHub. The second result is false when it is none.
 func githubNumber(text string) (float64, bool) {
-	for prefix, base := range map[string]int{"0x": 16, "0o": 8} {
-		if digits, ok := strings.CutPrefix(text, prefix); ok {
-			whole, err := strconv.ParseUint(digits, base, 64)
-
-			return float64(whole), err == nil
-		}
+	if number, ok := prefixedNumber(text); ok {
+		return number, true
 	}
 	switch strings.ToLower(text) {
 	case ".inf", "+.inf":

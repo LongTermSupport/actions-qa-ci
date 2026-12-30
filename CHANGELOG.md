@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.arm64Runner` converts a string compared with a number as a GitHub expression does:
+  `'Infinity'` is infinity and `'.inf'` is no number. A job may newly be reported, or newly pass.
+
 ## 0.7.3 — 2026-12-30
 
 ### Fixed
