@@ -280,8 +280,9 @@ const shellcheckKind = "shellcheck"
 
 // selfRepositoryRefusal is how actionlint words its refusal of uses: $/path, the form GitHub
 // resolves to the workflow's own repository and takes no ref with. This release of actionlint
-// predates it, so the refusal is false.
-var selfRepositoryRefusal = regexp.MustCompile(`(?s)^(specifying action|reusable workflow call) "\$/[^"@]*" .*(ref is missing|is not following the format)`)
+// predates it, so the refusal is false for a step's action, and for a job that calls a workflow
+// file directly in .github/workflows. A job that names anything else is still refused.
+var selfRepositoryRefusal = regexp.MustCompile(`(?s)^(specifying action "\$/[^"@]*" in invalid format because ref is missing|reusable workflow call "\$/\.github/workflows/[^"@/]+\.ya?ml" .*(ref is missing|is not following the format))`)
 
 // shellcheckReport is how actionlint words a ShellCheck finding: the code, the level, and the
 // position within the script, then ShellCheck's own text.

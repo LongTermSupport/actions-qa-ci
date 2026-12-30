@@ -93,7 +93,7 @@ func TestZizmorRunsWithNothingOfTheCallersEnvironment(t *testing.T) {
 }
 
 func TestAnExitCodeOfZizmorsOwnIsAFaultWithItsWordsAndNeverACleanRun(t *testing.T) {
-	for _, code := range []string{"1", "2", "3", "101"} {
+	for _, code := range []string{"1", "2", "3"} {
 		binary := standInBinary(t, `echo "error: cannot read the file" >&2; exit `+code)
 
 		found, err := lint(binary, reportedPath, "regular", testLimits)
@@ -110,6 +110,7 @@ func TestAZizmorKilledByASignalOrEndedLikeOneHasNoVerdict(t *testing.T) {
 		"killed":          `kill -9 $$`,
 		"a segmentation":  `kill -SEGV $$`,
 		"exit 139":        `exit 139`,
+		"a panic":         `echo "thread 'main' panicked" >&2; exit 101`,
 		"terminated":      `kill -TERM $$`,
 		"aborted":         `kill -ABRT $$`,
 		"a bus error":     `kill -BUS $$`,
