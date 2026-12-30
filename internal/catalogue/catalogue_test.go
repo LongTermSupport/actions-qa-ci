@@ -125,6 +125,9 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 		{"inlineSuppression", ".github/dependabot.yml", false},
 		{"inlineSuppression", ".github/actions-qa-ci.yml", false},
 		{"inlineSuppression", "zizmor.yml", false},
+		{"singleDocument", ".github/workflows/ci.yml", true},
+		{"singleDocument", ".github/actions/x/action.yaml", true},
+		{"singleDocument", ".github/dependabot.yml", false},
 		{"docsOnlyPush", ".github/workflows/ci.yml", true},
 		{"docsOnlyPush", ".github/actions-qa-ci.yml", false},
 		{"docsOnlyPush", "action.yml", false},
@@ -158,7 +161,7 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 			t.Errorf("lane %s selects %s = %v, want %v", c.lane, c.path, got, c.want)
 		}
 	}
-	if len(lanes) != 17 {
+	if len(lanes) != 18 {
 		t.Errorf("lanes = %d; a lane added here needs cases above", len(lanes))
 	}
 }

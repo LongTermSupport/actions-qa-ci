@@ -80,6 +80,14 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Guard:   true,
 		},
 		{
+			// The other checks read a file's first YAML document; this one says when there is more.
+			Name:    "singleDocument",
+			Selects: func(path string) bool { return check.IsWorkflow(path) || check.IsActionFile(path) },
+			Run:     firstparty.CheckSingleDocument,
+			Covers:  check.Workflows | check.Actions,
+			Guard:   true,
+		},
+		{
 			// What starts a workflow, and how often: the trigger-hygiene checks.
 			Name:    "docsOnlyPush",
 			Selects: check.IsWorkflow,

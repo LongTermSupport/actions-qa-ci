@@ -146,6 +146,7 @@ its page offline.
 - `actionsqaci.scheduleBudget` — A workflow's cron schedules start no more runs a day than the budget, hourly unless the project record states less
 - `actionsqaci.scopedRun` — A QA workflow has an actions-qa scope gate, runs in the scope of the change, and runs its full suite only on a named trigger the project declares
 - `actionsqaci.shellcheck.SC<nnnn>` — Shell in a run: step has no ShellCheck error or warning
+- `actionsqaci.singleDocument` — A workflow or action file holds one YAML document, so that nothing in it is left unanalysed
 - `actionsqaci.staleException` — Every exception in the project record matches a finding in a full run
 - `actionsqaci.templateDrift` — Each declared copy of a template is byte-identical to its source, and a missing source or copy is a finding
 - `actionsqaci.unjustifiedException` — Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job a reason, none of them generic
