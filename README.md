@@ -1,5 +1,7 @@
 # actions-qa-ci
 
+<img src="assets/favicon/qa-favicon.png" alt="" width="96">
+
 actions-qa-ci is the [Defence Before Fix](https://defence-before-fix.github.io/) toolchain for
 GitHub Actions code: workflows, composite actions and the shell they run. It is one static
 program, `actions-qa`, that bundles its rule backends and gives every finding a stable
