@@ -136,6 +136,7 @@ its page offline.
 - `actionsqaci.agentSummaryCurrent` — The generated region of CLAUDE.md or AGENTS.md lists the defences this build has and what the project record narrows
 - `actionsqaci.arm64Runner` — Every job that runs steps, in every workflow whatever starts it, runs on arm64, unless the project record opts that job out with a reason
 - `actionsqaci.armProtection` — Under --online: the default branch is protected with required status checks, each job that has an arm64 leg has it required whenever another leg of it is, and every required check is one some job produces
+- `actionsqaci.artefactRetention` — An uploaded build artefact is kept for one or two days, written on the step, unless the project record says why longer
 - `actionsqaci.docsOnlyPush` — A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa scope that every other job skips on
 - `actionsqaci.eventConcurrencyKey` — A workflow that a branch push and a pull request both start, and that can cancel a run in progress, gives the two one concurrency group for a branch
 - `actionsqaci.inlineSuppression` — No comment tells zizmor, ratchet or ShellCheck to leave a finding out
@@ -149,7 +150,8 @@ its page offline.
 - `actionsqaci.singleDocument` — A workflow or action file holds one YAML document, so that nothing in it is left unanalysed
 - `actionsqaci.staleException` — Every exception in the project record matches a finding in a full run
 - `actionsqaci.templateDrift` — Each declared copy of a template is byte-identical to its source, and a missing source or copy is a finding
-- `actionsqaci.unjustifiedException` — Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job a reason, none of them generic
+- `actionsqaci.unjustifiedException` — Every exception in the project record states a hazard, a scope and a decision, every unanalysed file a hazard and a scope, and every docsOnly input and exempt workflow and every indivisible job and long artefact retention a reason, none of them generic
+- `actionsqaci.versionPin` — A full X.Y.Z version in the project record is the version of the program that checks it
 - `actionsqaci.workflowRunFanout` — A job started by workflow_run gates on an allowlist of the watched run's conclusions, so a cancelled run starts nothing
 
 <!-- actions-qa-ci:end -->

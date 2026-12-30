@@ -110,6 +110,8 @@ jobs:
           name: release
           path: ${{ runner.temp }}/out
           if-no-files-found: error
+          # Read by the later jobs of this run only.
+          retention-days: 1
 
   # The gate again on arm64, so a release is published or proposed only from a commit that passes
   # on both architectures it ships a bundle for (actionsqaci.arm64Runner).

@@ -89,6 +89,20 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Guard:   true,
 		},
 		{
+			// An uploaded artefact is kept for a day or two, or the record says why longer.
+			Name:    "artefactRetention",
+			Selects: func(path string) bool { return check.IsWorkflow(path) || check.IsActionFile(path) },
+			Run:     firstparty.CheckArtefactRetention(known),
+			Covers:  check.Workflows | check.Actions,
+			Guard:   true,
+		},
+		{
+			// The record's artefactRetention entries are each needed by a step.
+			Name:    "artefactRetentionRecord",
+			Selects: func(path string) bool { return path == record.Path },
+			Run:     firstparty.CheckArtefactRetention(known),
+		},
+		{
 			// What starts a workflow, and how often: the trigger-hygiene checks.
 			Name:    "docsOnlyPush",
 			Selects: check.IsWorkflow,

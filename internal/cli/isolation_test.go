@@ -162,10 +162,10 @@ func TestOnlyTheLaneThatRunsAThirdPartyBackendIsIsolated(t *testing.T) {
 		isolated[lane.Name] = lane.Isolated
 	}
 
-	if len(isolated) != 18 || !isolated["actionlint"] {
+	if len(isolated) != 21 || !isolated["actionlint"] {
 		t.Errorf("isolated lanes = %v; actionlint runs a third-party parser and is isolated", isolated)
 	}
-	for _, name := range []string{"firstParty", "templateDrift", "requiredChecks", "lintCoverage", "agentSummaryCurrent", "inlineSuppression", "singleDocument", "nativeSuppressionConfig", "docsOnlyRecord", "scopedRun", "scopedRunRecord"} {
+	for _, name := range []string{"firstParty", "templateDrift", "requiredChecks", "lintCoverage", "agentSummaryCurrent", "inlineSuppression", "singleDocument", "artefactRetention", "artefactRetentionRecord", "nativeSuppressionConfig", "docsOnlyRecord", "versionPin", "scopedRun", "scopedRunRecord"} {
 		if isolated[name] {
 			t.Errorf("lane %s is this program's own code and is not isolated", name)
 		}

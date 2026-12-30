@@ -4,6 +4,18 @@
 
 ### Added
 
+- `actionsqaci.versionPin`: where the project record's `version` is a full `X.Y.Z`, it is the
+  release that runs, or that is a finding
+  ([issue 110](https://github.com/LongTermSupport/actions-qa-ci/issues/110)). A whole number
+  such as `version: 1` is not compared. A build with no release version says on standard error
+  that it did not compare.
+- `actionsqaci.artefactRetention`: a step that uploads a build artefact says it is kept for one
+  or two days, or the project record says why longer
+  ([issue 113](https://github.com/LongTermSupport/actions-qa-ci/issues/113)). **Upgrading brings
+  this finding on existing steps:** every `actions/upload-artifact` step with no `retention-days`
+  is reported. The one-line fix is `retention-days: 1` under the step's `with:`. To keep an
+  artefact longer, add an `artefactRetention` entry to `.github/actions-qa-ci.yml` with its
+  `path`, `job`, `days` and `reason`.
 - `actionsqaci.eventConcurrencyKey`: a workflow that a push to a branch and a `pull_request` both
   start, and that can cancel a run in progress, gives the two one concurrency group for a branch
   ([issue 98](https://github.com/LongTermSupport/actions-qa-ci/issues/98)). Expect new findings
