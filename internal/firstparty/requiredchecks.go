@@ -7,12 +7,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/check"
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/ghfilter"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
 
@@ -26,11 +28,12 @@ const workflowDirectory = ".github/workflows"
 type job struct {
 	workflow    string
 	id          string
-	name        string // as written; empty when the job has no name
-	pullRequest bool   // its workflow is triggered on pull_request
-	expression  bool   // its name holds an expression
-	matrix      bool   // it runs a matrix, so each check run's name has a suffix
-	reusable    bool   // it calls a reusable workflow, so its check runs are named under its own name
+	name        string  // as written; empty when the job has no name
+	pullRequest bool    // its workflow is triggered on pull_request
+	expression  bool    // its name holds an expression
+	matrix      bool    // it runs a matrix, so each check run's name has a suffix
+	reusable    bool    // it calls a reusable workflow, so its check runs are named under its own name
+	on          trigger // its workflow's pull_request trigger, with the filters it states
 }
 
 // label is what the job's check run is called before any suffix: its name, else its id.
@@ -99,7 +102,7 @@ func CheckRequiredChecks(known func(id string) bool) func(path string) ([]findin
 		}
 
 		for _, required := range rec.RequiredChecks {
-			if reason := unproducedBecause(required.Context, jobs); reason != "" {
+			if reason := unproducedBecause(required.Context, required.EffectiveBranch(), jobs); reason != "" {
 				message := fmt.Sprintf("the required check %q on branch %s: %s", required.Context, required.EffectiveBranch(), reason)
 				f, err := newFinding(RequiredChecks, recordFile, required.Line, 1, message)
 				if err != nil {
@@ -116,12 +119,16 @@ func CheckRequiredChecks(known func(id string) bool) func(path string) ([]findin
 
 // unproducedBecause is why no job of a pull request workflow produces the context, or "" when
 // one does.
-func unproducedBecause(context string, jobs []job) string {
-	var notPullRequest, expression, matrix []string
+func unproducedBecause(context, branch string, jobs []job) string {
+	var notPullRequest, expression, matrix, filtered []string
 	for _, j := range jobs {
 		switch {
 		case j.pullRequest && j.produces(context):
-			return ""
+			filter := startFilter(j.on.config, branch)
+			if filter == "" {
+				return ""
+			}
+			filtered = append(filtered, fmt.Sprintf("job %s in %s produces it, but its workflow's pull_request trigger does not start for every pull request to the branch, because of its %s filter", j.id, j.workflow, filter))
 		case !j.pullRequest && !j.expression && !j.matrix && j.produces(context):
 			notPullRequest = append(notPullRequest, fmt.Sprintf("job %s in %s", j.id, j.workflow))
 		case j.pullRequest && j.expression && (j.id == context || j.near(context)):
@@ -132,6 +139,8 @@ func unproducedBecause(context string, jobs []job) string {
 	}
 
 	switch {
+	case len(filtered) > 0:
+		return strings.Join(filtered, "; ")
 	case len(expression) > 0:
 		return strings.Join(expression, ", ") + " has an expression in its name, so its check run is not called that and the name cannot be a stable required check"
 	case len(matrix) > 0:
@@ -141,6 +150,44 @@ func unproducedBecause(context string, jobs []job) string {
 	}
 
 	return "no job in " + workflowDirectory + " produces it"
+}
+
+// startFilter names the filter of a pull_request trigger that keeps the workflow from starting
+// for some pull request to the branch, or "" when none does. A required check of a workflow that
+// does not start is never reported, and the pull request waits for it.
+func startFilter(config *yaml.Node, branch string) string {
+	if config == nil {
+		return ""
+	}
+
+	// The default branch is not named offline: it is taken to be main, as elsewhere here, and a
+	// branches filter that admits master is taken to mean a repository whose default it is.
+	names := []string{branch}
+	if branch == record.DefaultBranch {
+		names = append(slices.Clone(defaultBranches), "master")
+	}
+	admitted := func(patterns []string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return ghfilter.Included(patterns, name) })
+	}
+
+	if patterns, ok := list(config, "branches"); ok && !admitted(patterns) {
+		return "branches"
+	}
+	if patterns, ok := list(config, "branches-ignore"); ok && ghfilter.Ignored(patterns, names[0]) {
+		return "branches-ignore"
+	}
+	if patterns, ok := list(config, "paths"); ok && !slices.Equal(patterns, []string{"**"}) {
+		return "paths"
+	}
+	if _, ok := list(config, "paths-ignore"); ok {
+		return "paths-ignore"
+	}
+	// A new pull request and a new commit on one each need the check.
+	if types, ok := list(config, "types"); ok && (!slices.Contains(types, "opened") || !slices.Contains(types, "synchronize")) {
+		return "types"
+	}
+
+	return ""
 }
 
 // workflowJobs reads the jobs of every workflow directly in .github/workflows. The second
@@ -197,6 +244,7 @@ func jobsOf(workflow string, data []byte) ([]job, string) {
 
 	top := document.Content[0]
 	pullRequest := triggersOnPullRequest(valueOf(top, "on"))
+	on := triggers(top)["pull_request"]
 
 	jobsNode := valueOf(top, "jobs")
 	if jobsNode == nil || jobsNode.Kind != yaml.MappingNode {
@@ -206,7 +254,7 @@ func jobsOf(workflow string, data []byte) ([]job, string) {
 	var jobs []job
 	for i := 0; i+1 < len(jobsNode.Content); i += 2 {
 		body := resolve(jobsNode.Content[i+1])
-		j := job{workflow: workflow, id: jobsNode.Content[i].Value, pullRequest: pullRequest}
+		j := job{workflow: workflow, id: jobsNode.Content[i].Value, pullRequest: pullRequest, on: on}
 		if body.Kind == yaml.MappingNode {
 			if name := valueOf(body, "name"); name != nil && name.Kind == yaml.ScalarNode && name.ShortTag() != "!!null" {
 				j.name = name.Value
