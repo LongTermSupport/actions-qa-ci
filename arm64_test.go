@@ -81,7 +81,7 @@ func TestTheTrialReleaseInstallsTheRunnersOwnBundle(t *testing.T) {
 	for key, job := range pullRequestJobs(t) {
 		for _, step := range job.Steps {
 			bundle, ok := mappingValue(step.Env, "ACTIONS_QA_CI_BUNDLE")
-			if step.Uses != "./" || !ok {
+			if step.Uses != "$/" || !ok {
 				continue
 			}
 			found++

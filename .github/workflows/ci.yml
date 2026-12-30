@@ -154,7 +154,7 @@ jobs:
 
       - name: Run the action from this commit against the trial release
         if: ${{ success() && needs.scope.outputs.scope != 'docs' && needs.scope.outputs.scope != 'changed' }}
-        uses: ./
+        uses: $/
         env:
           ACTIONS_QA_CI_BUNDLE: ${{ runner.temp }}/trial-release/actions-qa-ci_0.0.0_linux_${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
           ACTIONS_QA_CI_INSTALL_SCRIPT: ${{ runner.temp }}/trial-release/install.sh

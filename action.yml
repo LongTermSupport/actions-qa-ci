@@ -21,6 +21,7 @@ runs:
   using: composite
   steps:
     - name: Install actions-qa-ci
+      id: install
       shell: bash
       env:
         INPUT_VERSION: ${{ inputs.version }}
@@ -53,14 +54,15 @@ runs:
           fi
           sh "$script" --prefix "$prefix"
         fi
-        echo "$prefix/bin" >> "$GITHUB_PATH"
+        echo "program=$prefix/bin/actions-qa" >> "$GITHUB_OUTPUT"
 
     - name: Run actions-qa
       shell: bash
       working-directory: ${{ github.workspace }}
       env:
         INPUT_ARGS: ${{ inputs.args }}
+        ACTIONS_QA_PROGRAM: ${{ steps.install.outputs.program }}
       run: |
         set -euo pipefail
         read -r -a argv <<< "$INPUT_ARGS"
-        actions-qa "${argv[@]}"
+        "$ACTIONS_QA_PROGRAM" "${argv[@]}"

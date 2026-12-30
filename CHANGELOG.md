@@ -4,6 +4,15 @@
 
 ### Added
 
+- The zizmor backend: a `zizmor` lane that audits workflows, composite actions and the
+  Dependabot file, including files the record's `analyse.include` names, reporting each finding as
+  `actionsqaci.zizmor.<audit>` with a page for every one of zizmor's audits and a red and a green
+  fixture for each that runs. zizmor is run offline at its regular persona with no configuration,
+  no honoured ignore comment and none of the caller's environment; a file it cannot parse is a
+  fault, and a zizmor ended by a signal or the time limit is exit 4. The online audits,
+  `forbidden-uses` and `insecure-url-scheme` have an identifier and a page but are not run yet, and
+  the pedantic and auditor audits show only in `rule`; `dbf.json` declares both. SARIF output names
+  zizmor as an extension. Expect new findings from `check` in workflows that were clean before.
 - `actionsqaci.eventConcurrencyKey`: a workflow that a push to a branch and a `pull_request` both
   start, and that can cancel a run in progress, gives the two one concurrency group for a branch
   ([issue 98](https://github.com/LongTermSupport/actions-qa-ci/issues/98)). Expect new findings
@@ -13,9 +22,14 @@
 
 - `shellcheck` moves from v0.11.0 to v0.12.0.
 - `zizmor` moves from 1.32.0 to 1.33.1.
+- The composite action no longer adds `actions-qa` to `PATH` for the calling job's later steps; it
+  runs the program it installed by its full path. A step that called `actions-qa` after the action
+  has to install it with the release's `install.sh`.
 
 ### Fixed
 
+- `actionsqaci.actionlint.action` and `actionsqaci.actionlint.workflow-call` no longer report
+  GitHub's self-repository form, `uses: $/path`, as a reference without a version.
 - `actionsqaci.actionlint.expression` no longer reports `job.workflow_ref`, `job.workflow_sha`,
   `job.workflow_repository` or `job.workflow_file_path`, which GitHub documents
   ([issue 45](https://github.com/LongTermSupport/actions-qa-ci/issues/45)). An exception recorded
