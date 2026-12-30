@@ -11,7 +11,8 @@
   no honoured ignore comment and none of the caller's environment; a file it cannot parse is a
   fault, and a zizmor ended by a signal or the time limit is exit 4. The online audits,
   `forbidden-uses` and `insecure-url-scheme` have an identifier and a page but are not run yet, and
-  the pedantic and auditor audits show only in `rule`; `dbf.json` declares both. SARIF output names
+  the pedantic and auditor findings of an audit that already runs show only in `rule`; `dbf.json`
+  declares both. SARIF output names
   zizmor as an extension. Expect new findings from `check` in workflows that were clean before.
   A run in which the zizmor lane analyses a file names, on stderr, each audit it does not run and
   why, so a clean result is not read as covering the network audits. The pedantic and auditor
