@@ -74,6 +74,8 @@ type Env struct {
 	Extensions []output.Extension
 	// Stdin is what `scope` reads the changed files from.
 	Stdin io.Reader
+	// Version is the release this program was built as; empty in a build that states none.
+	Version string
 }
 
 // Isolation is the child process a lane runs in: this program again, started with the hidden
