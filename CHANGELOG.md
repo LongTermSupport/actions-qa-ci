@@ -7,6 +7,9 @@
 - `actionsqaci.scopedRun` reads an event condition without regard to case and with a property
   written as an index, such as `GitHub.Event_Name` or `github['ref']`. Such a repository can newly
   fail.
+- The one-line summary of `actionsqaci.pushConcurrency` says the default branch, not `main`. A
+  repository that keeps a generated agent summary fails `actionsqaci.agentSummaryCurrent` until it
+  runs `actions-qa rules --write-agent-summary CLAUDE.md` (or `AGENTS.md`) again.
 
 ## 0.7.10 — 2026-12-31
 

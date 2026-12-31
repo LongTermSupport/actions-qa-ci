@@ -246,7 +246,7 @@ Six checks on every workflow hold what starts it, and how often, to a pragmatic 
 run, or, where the jobs are required checks, a first job running `actions-qa scope` lets every
 other job skip), `actionsqaci.scopedRun` (a QA workflow runs in the scope of the change, and in
 full only on a named trigger the record's `fullRun` section declares; its page is the standard),
-`actionsqaci.pushConcurrency` (runs on `main` collapse), `actionsqaci.eventConcurrencyKey` (a
+`actionsqaci.pushConcurrency` (runs on the default branch collapse), `actionsqaci.eventConcurrencyKey` (a
 branch's push and pull request share a group), `actionsqaci.workflowRunFanout` (a job
 started by `workflow_run` runs only on the conclusions it names) and `actionsqaci.scheduleBudget`
 (a schedule starts at most hourly runs). The record's `docsOnly` section adds files a docs-only
