@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.9 — 2026-12-31
+
 ### Fixed
 
 - `actionsqaci.pushConcurrency` judges a push trigger whose `branches` filter names `master`, not
