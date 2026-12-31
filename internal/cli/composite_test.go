@@ -29,7 +29,7 @@ func TestAShellcheckRuleRunAloneReadsACompositeAction(t *testing.T) {
 	t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
 	repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": compositeAction})
 
-	got := runWith(t, realEnv(t, nil), "rule", "actionsqaci.shellcheck.SC2115", "action.yml", "--format", "agent")
+	got := runWith(t, realEnv(t, nil), "rule", "--format", "agent", "actionsqaci.shellcheck.SC2115", "action.yml")
 
 	if got.code != cli.ExitFindings || !strings.Contains(got.stdout, "action.yml:6") {
 		t.Errorf("exit = %d; stdout %q, stderr %q", got.code, got.stdout, got.stderr)
