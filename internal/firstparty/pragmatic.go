@@ -1045,14 +1045,65 @@ var (
 	conclusionAllowed = regexp.MustCompile(`workflow_run\.conclusion\s*==\s*'|'[a-z_]*'\s*==\s*github\.event\.workflow_run\.conclusion|contains\(.*workflow_run\.conclusion`)
 	conclusionDenied  = regexp.MustCompile(`workflow_run\.conclusion\s*!=|!=\s*github\.event\.workflow_run\.conclusion|!\s*contains\(.*workflow_run\.conclusion|contains\(.*workflow_run\.conclusion[^()]*\)\s*(==\s*false|!=\s*true)`)
 	statusOverride    = regexp.MustCompile(`\b(always|cancelled)\(\)`)
+	eventTest         = regexp.MustCompile(`^github\.event_name(==|!=)'([a-z_]*)'$`)
 )
 
 // allowlisted says whether a job condition admits the watched run's conclusions by naming them,
 // and names none it refuses: a denylist (!= 'success') admits cancelled and skipped, and so may a
-// negated or compared group that holds the test.
+// negated or compared group that holds the test. Every arm of an || has to be gated.
 func allowlisted(condition string) bool {
+	expression := strings.TrimSuffix(strings.TrimPrefix(compact(condition), "${{"), "}}")
+
 	return conclusionAllowed.MatchString(condition) && !conclusionDenied.MatchString(condition) &&
-		!altersGroup(compact(condition), "workflow_run.conclusion")
+		!altersGroup(compact(condition), "workflow_run.conclusion") && gatesEveryArm(expression)
+}
+
+// gatesEveryArm says whether no arm of the || in an expression, whitespace removed, starts the
+// job for a watched run whatever its conclusion: each needs an operand of its && that tests the
+// conclusion, rules out the workflow_run event, or is a group gated the same way.
+func gatesEveryArm(expression string) bool {
+	for _, arm := range splitOutside(expression, "||") {
+		gated := slices.ContainsFunc(splitOutside(arm, "&&"), func(operand string) bool {
+			if strings.HasPrefix(operand, "(") && strings.HasSuffix(operand, ")") {
+				return gatesEveryArm(operand[1 : len(operand)-1])
+			}
+			if event := eventTest.FindStringSubmatch(operand); event != nil {
+				// == names another event, or != names this one.
+				return (event[1] == "==") != strings.EqualFold(event[2], "workflow_run")
+			}
+
+			return conclusionAllowed.MatchString(operand) && !strings.HasPrefix(operand, "!")
+		})
+		if !gated {
+			return false
+		}
+	}
+
+	return true
+}
+
+// splitOutside cuts an expression at each separator that is outside every parenthesis and quoted
+// string.
+func splitOutside(expression, separator string) []string {
+	var parts []string
+	depth, quoted, start := 0, false, 0
+	for i := 0; i < len(expression); i++ {
+		switch c := expression[i]; {
+		case c == '\'':
+			quoted = !quoted
+		case quoted:
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case depth == 0 && strings.HasPrefix(expression[i:], separator):
+			parts = append(parts, expression[start:i])
+			i += len(separator) - 1
+			start = i + 1
+		}
+	}
+
+	return append(parts, expression[start:])
 }
 
 // CheckWorkflowRunFanout is the check on one workflow started by workflow_run on a completed
