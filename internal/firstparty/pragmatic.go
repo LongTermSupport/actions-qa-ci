@@ -905,8 +905,17 @@ var defaultBranches = []string{"main"}
 // built from one never holds two runs and collapses nothing.
 var perRunContexts = []string{"github.sha", "github.run_id", "github.run_number", "github.run_attempt", "github.event.after", "github.event.head_commit.id"}
 
-// admitsDefaultBranch says whether a push trigger starts the workflow for a push to main.
+// admitsDefaultBranch says whether a push trigger starts the workflow for a push to the default
+// branch: main, or master where the branches filter names it.
 func admitsDefaultBranch(config *yaml.Node) bool {
+	branches, filtered := list(config, "branches")
+	namesMaster := filtered && slices.Contains(branches, "master") && ghfilter.Included(branches, "master")
+
+	return admitsMain(config) || (namesMaster && !tagsOnly(config))
+}
+
+// admitsMain says whether a push trigger starts the workflow for a push to main.
+func admitsMain(config *yaml.Node) bool {
 	if tagsOnly(config) {
 		return false
 	}
