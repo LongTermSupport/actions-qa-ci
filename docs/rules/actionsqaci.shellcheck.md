@@ -8,6 +8,8 @@ own ShellCheck code, `actionsqaci.shellcheck.SC` and the four digits (for exampl
 
 What is checked, and what is not:
 
+- The steps of a workflow's jobs, and the steps of a composite action (`action.yml`), each held
+  to the same rules.
 - Only steps that run under `bash` or `sh` are checked. A step whose shell is `pwsh`, `python`,
   `cmd` or anything else is not, and a job whose `runs-on:` names a Windows runner by a literal
   label defaults to `pwsh`. A `runs-on:` that is an expression (`${{ matrix.os }}`) is not read,

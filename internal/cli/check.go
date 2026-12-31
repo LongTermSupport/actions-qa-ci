@@ -473,29 +473,42 @@ func filesToCheck(lanes []check.Lane, named []string, stderr io.Writer) ([]strin
 }
 
 // noteUnanalysed names, on the diagnostic stream, the files of the default set that no lane of
-// this build lints, so a clean result is not read as covering them. A lane that only guards
-// against suppression does not lint; a tool's configuration file is not linted either, it is
-// forbidden, and the lane that forbids it covers it.
+// this build lints, and those of which only the shell is checked, so a clean result is not read
+// as covering them. A lane that only guards against suppression does not lint; a tool's
+// configuration file is not linted either, it is forbidden, and the lane that forbids it covers
+// it.
 func noteUnanalysed(lanes []check.Lane, files []string, stderr io.Writer) error {
-	var skipped []string
+	var skipped, partial []string
 	for _, file := range files {
 		if check.IsNativeSuppressionConfig(file) {
 			continue
 		}
-		if !slices.ContainsFunc(check.Selecting(lanes, file), func(lane check.Lane) bool { return !lane.Guard }) {
-			skipped = append(skipped, file)
+		selecting := check.Selecting(lanes, file)
+		switch {
+		case slices.ContainsFunc(selecting, func(lane check.Lane) bool { return !lane.Guard && lane.Partial == nil }):
+		case slices.ContainsFunc(selecting, func(lane check.Lane) bool { return lane.Partial != nil && lane.Partial(file) }):
+			partial = append(partial, finding.DisplayPath(file))
+		default:
+			skipped = append(skipped, finding.DisplayPath(file))
 		}
 	}
-	if len(skipped) == 0 {
-		return nil
+
+	for _, note := range []struct {
+		words string
+		files []string
+	}{
+		{"no lane in this build analyses", skipped},
+		{"only the shell in run: steps is checked in", partial},
+	} {
+		if len(note.files) == 0 {
+			continue
+		}
+		if _, err := fmt.Fprintf(stderr, "actions-qa: %s %s\n", note.words, strings.Join(note.files, ", ")); err != nil {
+			return err
+		}
 	}
 
-	for i, file := range skipped {
-		skipped[i] = finding.DisplayPath(file)
-	}
-	_, err := fmt.Fprintf(stderr, "actions-qa: no lane in this build analyses %s\n", strings.Join(skipped, ", "))
-
-	return err
+	return nil
 }
 
 // noVerdict reports an analysis that could not cover what it should have.

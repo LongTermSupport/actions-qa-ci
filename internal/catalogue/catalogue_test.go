@@ -103,6 +103,9 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 		{"actionlint", "other/.github/workflows/ci.yml", false},
 		{"actionlint", "action.yml", false},
 		{"actionlint", ".github/actions-qa-ci.yml", false},
+		{"shellcheck", "action.yml", true},
+		{"shellcheck", ".github/actions/a/action.yaml", true},
+		{"shellcheck", ".github/workflows/ci.yml", false},
 		{"firstParty", ".github/actions-qa-ci.yml", true},
 		{"firstParty", ".github/workflows/ci.yml", false},
 		{"firstParty", "sub/.github/actions-qa-ci.yml", false},
@@ -168,7 +171,7 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 			t.Errorf("lane %s selects %s = %v, want %v", c.lane, c.path, got, c.want)
 		}
 	}
-	if len(lanes) != 21 {
+	if len(lanes) != 22 {
 		t.Errorf("lanes = %d; a lane added here needs cases above", len(lanes))
 	}
 }

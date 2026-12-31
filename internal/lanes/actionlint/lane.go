@@ -67,28 +67,65 @@ func Lint(path string) ([]finding.Finding, error) {
 		}
 	}
 
-	shellcheck, err := pinnedShellcheck()
+	run, err := newShellLinter()
+	if err != nil {
+		return nil, err
+	}
+	defer run.close()
+
+	errs, err := run.linter.LintFile(filepath.FromSlash(path), nil)
+	if err != nil {
+		return nil, fmt.Errorf("actionlint could not check %s: %w", path, err)
+	}
+	if err := run.shellcheckRan(); err != nil {
+		return nil, err
+	}
+
+	found, err := Convert(path, errs)
 	if err != nil {
 		return nil, err
 	}
 
+	return withoutPowerShell(path, found)
+}
+
+// shellLinter is actionlint set up with the pinned ShellCheck and none of the caller's ways to
+// suppress a finding.
+type shellLinter struct {
+	linter *upstream.Linter
+	// shellcheckRan fails when actionlint built its rules without the ShellCheck one.
+	shellcheckRan func() error
+	// close puts the environment back and removes the generated configuration.
+	close func()
+}
+
+// newShellLinter finds and verifies the pinned ShellCheck and builds the linter. Of the
+// project's own actionlint configuration only the self-hosted runner labels are applied.
+func newShellLinter() (shellLinter, error) {
+	shellcheck, err := pinnedShellcheck()
+	if err != nil {
+		return shellLinter{}, err
+	}
+	labels, err := projectRunnerLabels()
+	if err != nil {
+		return shellLinter{}, err
+	}
+	config, cleanup, err := labelsConfig(labels)
+	if err != nil {
+		return shellLinter{}, err
+	}
 	// ShellCheck reads its options from this variable, and an -e there would suppress a finding
 	// with no record. The caller's value is put back afterwards.
 	restore, err := withoutEnvironment("SHELLCHECK_OPTS")
 	if err != nil {
-		return nil, err
-	}
-	defer restore()
+		cleanup()
 
-	labels, err := projectRunnerLabels()
-	if err != nil {
-		return nil, err
+		return shellLinter{}, err
 	}
-	config, cleanup, err := labelsConfig(labels)
-	if err != nil {
-		return nil, err
+	closeAll := func() {
+		restore()
+		cleanup()
 	}
-	defer cleanup()
 
 	rulesCreated, shellcheckRule := false, false
 	linter, err := upstream.NewLinter(io.Discard, &upstream.LinterOptions{
@@ -102,27 +139,23 @@ func Lint(path string) ([]finding.Finding, error) {
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("cannot start actionlint: %w", err)
+		closeAll()
+
+		return shellLinter{}, fmt.Errorf("cannot start actionlint: %w", err)
+	}
+	ran := func() error {
+		if rulesCreated && !shellcheckRule {
+			// actionlint drops its ShellCheck rule without a word when it cannot start the
+			// executable, and a lane that then reports no shell findings would read as clean.
+			// (A file that does not parse never gets its rules created, and is reported as a
+			// syntax finding.)
+			return fmt.Errorf("actionlint did not enable its ShellCheck rule although %s was verified; no shell would have been checked", shellcheck)
+		}
+
+		return nil
 	}
 
-	errs, err := linter.LintFile(filepath.FromSlash(path), nil)
-	if err != nil {
-		return nil, fmt.Errorf("actionlint could not check %s: %w", path, err)
-	}
-	if rulesCreated && !shellcheckRule {
-		// actionlint drops its ShellCheck rule without a word when it cannot start the
-		// executable, and a lane that then reports no shell findings would read as clean. (A
-		// file that does not parse never gets its rules created, and is reported as a syntax
-		// finding.)
-		return nil, fmt.Errorf("actionlint did not enable its ShellCheck rule although %s was verified; no shell would have been checked", shellcheck)
-	}
-
-	found, err := Convert(path, errs)
-	if err != nil {
-		return nil, err
-	}
-
-	return withoutPowerShell(path, found)
+	return shellLinter{linter: linter, shellcheckRan: ran, close: closeAll}, nil
 }
 
 // withoutPowerShell drops the ShellCheck findings on scripts PowerShell runs. actionlint sees a

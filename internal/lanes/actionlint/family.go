@@ -1,9 +1,11 @@
 package actionlint
 
 import (
+	"path"
 	"strconv"
 	"strings"
 
+	"github.com/LongTermSupport/actions-qa-ci/internal/check"
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
 	"github.com/LongTermSupport/actions-qa-ci/internal/registry"
 )
@@ -35,8 +37,14 @@ func isShellcheckCode(id string) bool {
 }
 
 func checkCode(id string) func(string) ([]finding.Finding, error) {
-	return func(path string) ([]finding.Finding, error) {
-		all, err := Lint(path)
+	return func(file string) ([]finding.Finding, error) {
+		// An action's steps are read as the shellcheck lane reads them: actionlint itself
+		// reads workflows only, and would report an action clean.
+		lint := Lint
+		if base := path.Base(file); (base == "action.yml" || base == "action.yaml") && !check.IsWorkflow(file) {
+			lint = LintAction
+		}
+		all, err := lint(file)
 		if err != nil {
 			return nil, err
 		}
