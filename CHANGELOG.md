@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.workflowRunFanout` no longer takes a negated or compared test of the watched run's
+  conclusion, such as `!(conclusion == 'success')`, for a gate. Such a repository can newly fail.
+- `actionsqaci.workflowRunFanout` no longer passes a condition with an `||` arm that admits a
+  watched run without testing its conclusion (a conclusion test, or a ref test, say). Such a
+  repository can newly fail.
+
 ## 0.7.7 — 2026-12-30
 
 ### Fixed

@@ -68,7 +68,7 @@
     },
     {
       "id": "workflow-run-condition-not-evaluated",
-      "description": "actionsqaci.workflowRunFanout reads a job's if: as text: a comparison of github.event.workflow_run.conclusion with == or contains() is an allowlist and one with != or !contains() a denylist. The expression is not evaluated, so a condition that names the conclusion with == and is still true for a cancelled run through another branch of an || is taken as gated."
+      "description": "actionsqaci.workflowRunFanout reads a job's if: as text: a comparison of github.event.workflow_run.conclusion with == or contains() is an allowlist and one with != or !contains() a denylist, and a negated or compared group holding the comparison is not an allowlist. Every arm of an || needs the comparison, or a test of github.event_name that rules out a watched run. The expression is not evaluated, so a comparison with a value such as 'cancelled' is taken as gated."
     },
     {
       "id": "arm64-runner-reusable-calls-not-judged",
