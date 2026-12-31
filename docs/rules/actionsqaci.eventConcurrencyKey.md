@@ -14,9 +14,11 @@ written after them (it is never reached), a group that still uses
 `github.event.pull_request`, `github.event.number`, `github.event.ref`, `github.sha`,
 `github.run_id`, `github.run_number`, `github.event.after` or `github.event.head_commit` is reported, at the
 workflow's `concurrency` or a job's. A job whose `if` names `push` or `pull_request` alone, with
-no `||` and no negation, is not judged. Where a push can start on `main`, a group built from a per-run value is
-left to `actionsqaci.pushConcurrency` where that rule reads it: the workflow's, or a job's when
-the workflow has none. A job's per-run group under a workflow's `concurrency` is judged here.
+no `||` and no negation, is not judged. Where a push can start on the default branch (`main`, or
+`master` where a `branches` filter names it), a group built from a per-run value is left to
+`actionsqaci.pushConcurrency` where that rule reads it: the workflow's, or a job's when the
+workflow has none. A job's per-run group under a workflow's `concurrency` is judged here, except
+in the per-run-on-push shape that rule accepts, which is not reported on such a job either.
 
 A push trigger counts when it can start for a branch other than `main` or `master`: a `branches` filter that
 names another, a `branches-ignore`, or neither with no tag filter. A push to `main` alone never
