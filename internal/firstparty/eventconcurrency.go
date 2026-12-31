@@ -58,12 +58,11 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 		key, concurrency := entry(owner, "concurrency")
 		group, grouped := groupOf(concurrency)
 		// pushConcurrency reads the group at the top, or a job's where the top has no
-		// concurrency, and only what it reads is left to it. On main the accepted per-run shape
-		// is left alone wherever it is written.
+		// concurrency, and only what it reads is left to it. The accepted per-run shape, which
+		// holds a per-run value perRunOf does not count, is left alone wherever it is written.
 		readByPush := owner == top || valueOf(top, "concurrency") == nil
-		reportedByPush := readByPush && perRunOf(concurrency, group) != "" && admitsDefaultBranch(push.config)
-		acceptedOnMain := perRun(group) != "" && admitsMain(push.config) && (readByPush || perRunOf(concurrency, group) == "")
-		judgedForPush := reportedByPush || acceptedOnMain
+		judgedForPush := perRun(group) != "" && admitsDefaultBranch(push.config) &&
+			(readByPush || perRunOf(concurrency, group) == "")
 		if !grouped || !canCancel(concurrency) || judgedForPush {
 			continue
 		}

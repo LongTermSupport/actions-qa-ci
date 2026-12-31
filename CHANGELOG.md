@@ -6,6 +6,8 @@
 
 - `actionsqaci.eventConcurrencyKey` judges a job's per-run concurrency group under a workflow's
   `concurrency`, which no rule reported. Such a repository can newly fail.
+- `actionsqaci.eventConcurrencyKey` no longer reports the per-run-on-push shape that
+  `actionsqaci.pushConcurrency` accepts where `master` stands for the default branch.
 
 ## 0.7.9 — 2026-12-31
 
