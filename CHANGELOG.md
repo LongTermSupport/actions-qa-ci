@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.10 — 2026-12-31
+
 ### Fixed
 
 - `actionsqaci.eventConcurrencyKey` judges a job's per-run concurrency group under a workflow's
