@@ -206,6 +206,7 @@ func TestAJobTheGateDoesNotSkipIsAFinding(t *testing.T) {
 		"needs the gate, no if on its answer":          "  lint:\n    needs: changes\n    if: github.ref == 'refs/heads/main'\n" + run,
 		"an if on the answer without needing the gate": "  lint:\n    if: needs.changes.outputs.scope != 'docs' && !cancelled()\n" + run,
 		"needs a gated job but runs always":            "  lint:\n    needs: test\n    if: always()\n" + run,
+		"needs a gated job but runs unless it failed":  "  lint:\n    needs: test\n    if: ${{ !failure() }}\n" + run,
 	}
 
 	for name, job := range cases {
