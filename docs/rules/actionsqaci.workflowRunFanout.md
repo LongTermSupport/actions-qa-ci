@@ -11,7 +11,8 @@ allowlist:
   never with `!=`, a negated `contains`, or a negated or compared group holding the test. Every
   arm of an `||` needs the test, or `github.event_name` compared so that no watched run takes it;
 - or it `needs` a job, and so inherits that job's skip, without overriding it with `always()` or
-  `cancelled()`.
+  `cancelled()`, or with a `success()` or `failure()` that is negated or that an `||` arm can do
+  without.
 
 One finding is reported at each job that is not gated, so an exception can name the job.
 

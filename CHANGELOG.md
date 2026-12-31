@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- A job that `needs` another is no longer taken to inherit its skip when its `if:` replaces the
+  implied `success()`, as `!failure()` or `!success()` do (`actionsqaci.workflowRunFanout` and the
+  documentation-skip checks). Such a repository can newly fail.
+
 ## 0.7.8 — 2026-12-31
 
 ### Fixed
