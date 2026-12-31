@@ -1127,7 +1127,7 @@ func gatesEveryArm(expression string) bool {
 				return (operator == "==") != strings.EqualFold(name, "workflow_run")
 			}
 
-			return conclusionOperand.MatchString(operand)
+			return isConclusionTest(operand)
 		})
 		if !gated {
 			return false
@@ -1135,6 +1135,38 @@ func gatesEveryArm(expression string) bool {
 	}
 
 	return true
+}
+
+// isConclusionTest says whether an operand of && is the conclusion test and nothing more.
+func isConclusionTest(operand string) bool {
+	if !conclusionOperand.MatchString(operand) {
+		return false
+	}
+	call, found := strings.CutPrefix(strings.TrimSuffix(operand, "==true"), "contains(")
+
+	return !found || closesAtEnd(call)
+}
+
+// closesAtEnd says whether the parenthesis already open before a text closes at its last
+// character, so that the text is one call's arguments and not a call compared with another.
+func closesAtEnd(text string) bool {
+	depth, quoted := 1, false
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case c == '\'':
+			quoted = !quoted
+		case quoted:
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+			if depth == 0 {
+				return i == len(text)-1
+			}
+		}
+	}
+
+	return false
 }
 
 // splitOutside cuts an expression at each separator that is outside every parenthesis and quoted
