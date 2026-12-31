@@ -42,6 +42,15 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Covers:   check.Workflows,
 		},
 		{
+			// The shell of a composite action's run: steps; actionlint itself reads workflows only.
+			Name:     "shellcheck",
+			Selects:  check.IsActionFile,
+			Run:      actionlint.LintAction,
+			Isolated: true,
+			Covers:   check.Actions,
+			Partial:  true,
+		},
+		{
 			Name:    "firstParty",
 			Selects: func(path string) bool { return path == record.Path },
 			Run:     firstparty.CheckRecord(known),

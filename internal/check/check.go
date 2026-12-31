@@ -31,6 +31,9 @@ type Lane struct {
 	// unanalysed: it is not a lint of the file's content, so a workflow or action that only guard lanes select is still named as
 	// one nothing lints.
 	Guard bool
+	// Partial says the lane lints only part of a file's content, so a file no other lint selects
+	// is still named, as one of which only that part is checked.
+	Partial bool
 	// Subject is set on a lane that is about the project and not about one file: in a run over
 	// the whole project (RunProject) it runs once on this path, a repository-relative one the
 	// lane reads if there is such a file, whether or not the project has it.

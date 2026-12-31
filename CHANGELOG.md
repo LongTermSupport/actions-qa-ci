@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- The shell in the `run:` steps of a composite action is now checked by ShellCheck, as a
+  workflow's steps are (lane `shellcheck`). A repository with a composite action can newly fail.
+
 ## 0.7.13 — 2026-12-31
 
 ### Fixed

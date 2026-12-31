@@ -61,7 +61,7 @@ func TestAnActionFileOnlyTheGuardReadsIsStillNamedAsNotLinted(t *testing.T) {
 
 	result := runWith(t, realEnv(t, nil), "check", "--format", "agent")
 
-	if result.code != cli.ExitOK || !strings.Contains(result.stderr, "no lane in this build analyses action.yml") {
+	if result.code != cli.ExitOK || !strings.Contains(result.stderr, "only the shell in run: steps is checked in action.yml") {
 		t.Errorf("exit = %d; stderr %.300q; the guard is not a lint of the action, so it is still named", result.code, result.stderr)
 	}
 }
