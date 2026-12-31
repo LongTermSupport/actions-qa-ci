@@ -15,12 +15,12 @@ runs:
   using: composite
   steps:
     - run: |
-        cd /tmp
-        echo "$PWD"
+        echo start
+        rm -rf "$BUILD_DIR/"*
       shell: bash
     - run: echo "${{ inputs.who }}"
       shell: bash
-    - run: cd /tmp
+    - run: rm -rf "$BUILD_DIR/"*
       shell: pwsh
     - uses: actions/checkout@0000000000000000000000000000000000000000
 `
@@ -34,8 +34,8 @@ func TestShellInACompositeActionIsCheckedByShellCheck(t *testing.T) {
 
 			code, stdout, stderr := runReal(realEnv(t, thisProgram(t, roomy)), "check", "--format", "agent")
 
-			if code != cli.ExitFindings || !strings.Contains(stdout, path+":6") || !strings.Contains(stdout, "actionsqaci.shellcheck.SC2164") || !strings.HasSuffix(stdout, "1 finding\n") {
-				t.Errorf("exit = %d, want %d and one SC2164 at line 6; stdout %q, stderr %q", code, cli.ExitFindings, stdout, stderr)
+			if code != cli.ExitFindings || !strings.Contains(stdout, path+":6") || !strings.Contains(stdout, "actionsqaci.shellcheck.SC2115") || !strings.HasSuffix(stdout, "1 finding\n") {
+				t.Errorf("exit = %d, want %d and one SC2115 at line 6; stdout %q, stderr %q", code, cli.ExitFindings, stdout, stderr)
 			}
 			if !strings.Contains(stderr, "only the shell in run: steps is checked in "+path) {
 				t.Errorf("stderr %q; an action of which only the shell is checked must be named", stderr)

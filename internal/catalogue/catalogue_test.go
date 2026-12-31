@@ -171,7 +171,7 @@ func TestTheShippedLanesSelectExactlyWhatTheyAnalyse(t *testing.T) {
 			t.Errorf("lane %s selects %s = %v, want %v", c.lane, c.path, got, c.want)
 		}
 	}
-	if len(lanes) != 21 {
+	if len(lanes) != 22 {
 		t.Errorf("lanes = %d; a lane added here needs cases above", len(lanes))
 	}
 }

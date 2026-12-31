@@ -434,7 +434,7 @@ func TestTheProgramsOwnCheckNamesItsLanesWhenOneIsMistyped(t *testing.T) {
 
 	got := runProgram(t, "check", "-t", "zizmor")
 
-	if got.code != cli.ExitUsage || !strings.Contains(got.stderr, "actionlint, firstParty") {
+	if got.code != cli.ExitUsage || !strings.Contains(got.stderr, "actionlint, shellcheck, firstParty") {
 		t.Errorf("exit %d, stderr %q", got.code, got.stderr)
 	}
 }
