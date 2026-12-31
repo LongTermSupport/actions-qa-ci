@@ -474,8 +474,8 @@ func gateOutput(job, step *yaml.Node, jobID string) string {
 }
 
 // skipsOnGate is the set of jobs a docs-only change skips: each that needs a gate and whose if:
-// reads its answer, and each that needs a job that skips and does not override the skip with
-// always() or cancelled(). The second result is the set of gates whose answer some job reads.
+// reads its answer, and each that needs a job that skips and does not override the skip
+// (overridesSkip). The second result is the set of gates whose answer some job reads.
 func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, map[string]bool, map[string]bool) {
 	skips, consulted, handled := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for changed := true; changed; {
@@ -775,7 +775,7 @@ func docsGateJudgement(top *yaml.Node, file string) (bool, []finding.Finding, er
 		if _, isGate := gates[key.Value]; isGate || skips[key.Value] || handled[key.Value] {
 			continue
 		}
-		if err := report(key, fmt.Sprintf("job %s runs for a docs-only change: it does not skip on the gate. Give it needs: %s and if: %s != 'docs', or make it need a job that does and leave the skip alone (no always() or cancelled())", key.Value, first, gates[first].consult)); err != nil {
+		if err := report(key, fmt.Sprintf("job %s runs for a docs-only change: it does not skip on the gate. Give it needs: %s and if: %s != 'docs', or make it need a job that does and leave the skip alone (no status function in its if: that replaces the implied success(), as always(), cancelled(), !failure() or !success() do)", key.Value, first, gates[first].consult)); err != nil {
 			return true, nil, err
 		}
 	}
@@ -1165,7 +1165,7 @@ func splitOutside(expression, separator string) []string {
 // CheckWorkflowRunFanout is the check on one workflow started by workflow_run on a completed
 // run: a finding at each job that runs whatever the watched run's conclusion was. A job is
 // gated when its if: compares the conclusion with the values it wants, or when it needs a job
-// and does not override the skip it inherits with always() or cancelled().
+// and does not override the skip it inherits (overridesSkip).
 func CheckWorkflowRunFanout(file string) ([]finding.Finding, error) {
 	top, err := readWorkflow(file)
 	if err != nil || top == nil {
