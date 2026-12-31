@@ -1044,6 +1044,9 @@ func everyJobHasAGroup(top *yaml.Node) bool {
 var (
 	conclusionAllowed = regexp.MustCompile(`workflow_run\.conclusion\s*==\s*'|'[a-z_]*'\s*==\s*github\.event\.workflow_run\.conclusion|contains\(.*workflow_run\.conclusion`)
 	conclusionDenied  = regexp.MustCompile(`workflow_run\.conclusion\s*!=|!=\s*github\.event\.workflow_run\.conclusion|!\s*contains\(.*workflow_run\.conclusion|contains\(.*workflow_run\.conclusion[^()]*\)\s*(==\s*false|!=\s*true)`)
+	// conclusionOperand is an operand of && that is the test and nothing more: a comparison of
+	// the conclusion with a value, either way round, or a contains() of it.
+	conclusionOperand = regexp.MustCompile(`^(github\.event\.workflow_run\.conclusion=='[a-z_]*'|'[a-z_]*'==github\.event\.workflow_run\.conclusion|contains\(.*workflow_run\.conclusion.*\)(==true)?)$`)
 	statusOverride    = regexp.MustCompile(`\b(always|cancelled)\(\)`)
 	eventTest         = regexp.MustCompile(`^github\.event_name(==|!=)'([a-z_]*)'$`)
 	eventTestReversed = regexp.MustCompile(`^'([a-z_]*)'(==|!=)github\.event_name$`)
@@ -1079,7 +1082,7 @@ func gatesEveryArm(expression string) bool {
 				return (operator == "==") != strings.EqualFold(name, "workflow_run")
 			}
 
-			return conclusionAllowed.MatchString(operand) && !strings.HasPrefix(operand, "!")
+			return conclusionOperand.MatchString(operand)
 		})
 		if !gated {
 			return false

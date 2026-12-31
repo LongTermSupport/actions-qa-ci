@@ -7,6 +7,9 @@
 - `actionsqaci.armProtection` (`check --online`) reports a required check that only a workflow
   reports whose `pull_request` trigger does not start for every pull request to the branch. Such a
   repository can newly fail.
+- `actionsqaci.workflowRunFanout` no longer takes a conclusion test that is compared again, such
+  as `false == contains(…)` or `conclusion == 'success' == false`, for a gate. Such a repository
+  can newly fail.
 
 ## 0.7.8 — 2026-12-31
 
