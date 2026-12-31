@@ -135,7 +135,8 @@ The check accepts a workflow with a gate when:
 - some job's `if:` reads that output (`needs.<gate>.outputs.<output>`); else it reports the gate,
   whose answer is never consulted;
 - every other job either needs the gate and has an `if:` that skips documentation by it, or needs a
-  job that skips and has no `always()` or `cancelled()` in its `if:`, or reads the answer itself
+  job that skips and has no `always()` or `cancelled()` in its `if:` (nor `success()` or
+  `failure()` that an `||` arm can do without, or negated), or reads the answer itself
   (above); else it reports that job.
 
 An `if:` skips documentation when it compares the answer with `'docs'` for inequality (or with
