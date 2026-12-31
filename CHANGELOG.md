@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- `actionsqaci.pushConcurrency` judges a push trigger whose `branches` filter names `master`, not
+  only `main`. Such a repository can newly fail.
+
+### Fixed
+
 - A job that `needs` another is no longer taken to inherit its skip when its `if:` replaces the
   implied `success()`, as `!failure()` or `!success()` do (`actionsqaci.workflowRunFanout` and the
   documentation-skip checks). Such a repository can newly fail.

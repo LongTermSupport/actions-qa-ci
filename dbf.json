@@ -40,7 +40,7 @@
     },
     {
       "id": "push-concurrency-default-branch-is-main",
-      "description": "actionsqaci.pushConcurrency takes a push to main to be a push to the default branch. The repository's real default branch is not read, so a workflow that pushes only to a default branch with another name is not checked."
+      "description": "actionsqaci.pushConcurrency takes a push to main, or to master where the branches filter names it, to be a push to the default branch. The repository's real default branch is not read, so a workflow that pushes only to a default branch with another name is not checked."
     },
     {
       "id": "event-concurrency-group-not-evaluated",

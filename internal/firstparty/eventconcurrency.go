@@ -57,7 +57,10 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 	for _, owner := range owners {
 		key, concurrency := entry(owner, "concurrency")
 		group, grouped := groupOf(concurrency)
-		judgedForPush := perRun(group) != "" && admitsDefaultBranch(push.config)
+		// Where only master stands for the default branch, what pushConcurrency allows is still
+		// judged here.
+		judgedForPush := (perRun(group) != "" && admitsMain(push.config)) ||
+			(perRunOf(concurrency, group) != "" && admitsDefaultBranch(push.config))
 		if !grouped || !canCancel(concurrency) || judgedForPush {
 			continue
 		}

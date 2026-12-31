@@ -897,7 +897,8 @@ func checkDocsOnlyRecord(known func(id string) bool, recordFile string) ([]findi
 }
 
 // defaultBranches are the branches a push to which is a push to main. The default branch of the
-// repository is not read (dbf.json, push-concurrency-default-branch-is-main).
+// repository is not read, so master stands for it only where a filter names it (dbf.json,
+// push-concurrency-default-branch-is-main).
 var defaultBranches = []string{"main"}
 
 // perRunContexts are the expression contexts that differ in every run, so a concurrency group
@@ -1006,11 +1007,11 @@ func CheckPushConcurrency(file string) ([]finding.Finding, error) {
 	case key == nil && everyJobHasAGroup(top):
 		return nil, nil
 	case key == nil:
-		message = "pushes to main start this workflow and it has no concurrency, so every push runs to the end however many follow it; " + concurrencyFix
+		message = "pushes to the default branch start this workflow and it has no concurrency, so every push runs to the end however many follow it; " + concurrencyFix
 	case !grouped:
-		message, line = "pushes to main start this workflow and its concurrency has no group, so nothing collapses; "+concurrencyFix, key.Line
+		message, line = "pushes to the default branch start this workflow and its concurrency has no group, so nothing collapses; "+concurrencyFix, key.Line
 	case perRunOf(concurrency, group) != "":
-		message, line = fmt.Sprintf("pushes to main start this workflow and its concurrency group is built from %s, which differs in every run, so no two runs share it and nothing collapses; %s; %s", perRunOf(concurrency, group), concurrencyFix, perRunOnPushFix), key.Line
+		message, line = fmt.Sprintf("pushes to the default branch start this workflow and its concurrency group is built from %s, which differs in every run, so no two runs share it and nothing collapses; %s; %s", perRunOf(concurrency, group), concurrencyFix, perRunOnPushFix), key.Line
 	default:
 		return nil, nil
 	}

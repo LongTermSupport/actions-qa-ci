@@ -9,7 +9,7 @@ on every job, and the group is not built from a value that differs in every run 
 
 A push trigger counts when its `branches` filter admits `main` (read in order, last match wins),
 its `branches-ignore` does not leave `main` out, or it has neither. A push filtered to tags alone
-does not count. One finding is reported per workflow: at the push trigger when there is no
+does not count. A `branches` filter that names `master` itself and admits it counts too. One finding is reported per workflow: at the push trigger when there is no
 `concurrency`, at `concurrency` when it has no group or a per-run one.
 
 `cancel-in-progress` is not judged for a group without a per-run value. Whether a superseded run
@@ -73,4 +73,5 @@ workflow's path, stating why a superseded run still has to finish.
 
 First-party. GitHub's concurrency semantics are in "Control the concurrency of workflows and jobs"
 (<https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency>).
-The default branch is taken to be `main` (`dbf.json`, `push-concurrency-default-branch-is-main`).
+The default branch is taken to be `main`, or `master` where a filter names it (`dbf.json`,
+`push-concurrency-default-branch-is-main`).
