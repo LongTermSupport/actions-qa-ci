@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.8 — 2026-12-31
+
 ### Fixed
 
 - `actionsqaci.workflowRunFanout` no longer takes a negated or compared test of the watched run's
