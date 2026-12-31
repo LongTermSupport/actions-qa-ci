@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.14 — 2026-12-31
+
 ### Fixed
 
 - The shell in the `run:` steps of a composite action is now checked by ShellCheck, as a
