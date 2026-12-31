@@ -125,7 +125,7 @@ func runsOnOneEvent(job *yaml.Node) bool {
 	if condition == nil {
 		return false
 	}
-	written := strings.Join(strings.Fields(condition.Value), "")
+	written := asRead(strings.Join(strings.Fields(condition.Value), ""))
 	// Set != aside, so that any ! left negates something.
 	negated := strings.Contains(strings.ReplaceAll(written, "!=", ""), "!")
 

@@ -8,6 +8,8 @@
   `github` or `github.event` whole or through a computed index.
 - `actionsqaci.pushConcurrency` and `actionsqaci.eventConcurrencyKey` read a property written as
   an index, such as `github['sha']`. Such a repository can newly fail.
+- The same two rules accept the per-run-on-push shape, and a job's one-event condition, written
+  that way or in another case.
 
 ## 0.7.11 — 2026-12-31
 

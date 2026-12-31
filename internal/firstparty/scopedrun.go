@@ -32,7 +32,8 @@ var (
 	spacedDot       = regexp.MustCompile(`\s*\.\s*`)
 	// wholeContext is the github context or its event read whole, as toJSON takes it, or through
 	// an index that asRead could not write as a property: what is read from it is not known.
-	wholeContext = regexp.MustCompile(`\bgithub(\.event)?\s*[\[),]`)
+	// A name that only ends in github, such as matrix.github or inputs.skip-github, is another.
+	wholeContext = regexp.MustCompile(`(^|[^a-z0-9_.-])github(\.event)?\s*[\[),]`)
 )
 
 // asRead is a text in the one spelling its context names are matched in: GitHub reads them
