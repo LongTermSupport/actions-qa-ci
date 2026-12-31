@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.13 — 2026-12-31
+
 ### Fixed
 
 - `actionsqaci.workflowRunFanout` no longer takes a `contains` of the conclusion compared with
