@@ -896,8 +896,8 @@ func checkDocsOnlyRecord(known func(id string) bool, recordFile string) ([]findi
 	return found, nil
 }
 
-// defaultBranches are the branches a push to which is a push to main. The default branch of the
-// repository is not read, so master stands for it only where a filter names it (dbf.json,
+// defaultBranches are the branches taken for the default branch. The repository's own is not
+// read, so master stands for it only where a filter names it (dbf.json,
 // push-concurrency-default-branch-is-main).
 var defaultBranches = []string{"main"}
 
@@ -994,10 +994,10 @@ const perRunOnPushFix = "a run per push is kept only in the shape group: \"...${
 
 const concurrencyFix = "add at the top of the workflow concurrency: {group: \"${{ github.workflow }}-${{ github.ref }}\"}; cancel-in-progress stays this repository's choice (true cancels a superseded run, false lets the running one finish and keeps only the newest pending run); where a branch push and a pull request both start it, key on github.head_ref || github.ref_name instead (actionsqaci.eventConcurrencyKey)"
 
-// CheckPushConcurrency is the check on one workflow triggered by a push to main: a finding when
-// it has no concurrency group, or one built from a value that differs in every run, so each
-// push to main runs to the end however many follow it. Jobs that each carry a group are
-// accepted in place of a workflow-level one.
+// CheckPushConcurrency is the check on one workflow triggered by a push to the default branch:
+// a finding when it has no concurrency group, or one built from a value that differs in every
+// run, so each such push runs to the end however many follow it. Jobs that each carry a group
+// are accepted in place of a workflow-level one.
 func CheckPushConcurrency(file string) ([]finding.Finding, error) {
 	top, err := readWorkflow(file)
 	if err != nil || top == nil {

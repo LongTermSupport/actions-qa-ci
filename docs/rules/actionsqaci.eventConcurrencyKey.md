@@ -15,7 +15,8 @@ written after them (it is never reached), a group that still uses
 `github.run_id`, `github.run_number`, `github.event.after` or `github.event.head_commit` is reported, at the
 workflow's `concurrency` or a job's. A job whose `if` names `push` or `pull_request` alone, with
 no `||` and no negation, is not judged. Where a push can start on `main`, a group built from a per-run value is
-left to `actionsqaci.pushConcurrency`.
+left to `actionsqaci.pushConcurrency`. Where only `master` stands for the default branch, that is
+so only for a group that rule reads: the workflow's, or a job's when the workflow has none.
 
 A push trigger counts when it can start for a branch other than `main` or `master`: a `branches` filter that
 names another, a `branches-ignore`, or neither with no tag filter. A push to `main` alone never
@@ -50,4 +51,4 @@ what each run does that the other does not.
 
 First-party. GitHub's concurrency semantics are in "Control the concurrency of workflows and jobs"
 (<https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency>).
-The default branch is taken to be `main`.
+The default branch is taken to be `main`, or `master` where a filter names it.

@@ -2,7 +2,7 @@
 
 ## What it forbids or requires
 
-A workflow that a push to `main` starts has a `concurrency` group, at the top of the workflow or
+A workflow that a push to the default branch starts has a `concurrency` group, at the top of the workflow or
 on every job, and the group is not built from a value that differs in every run (`github.sha`,
 `github.run_id`, `github.run_number`, `github.run_attempt`, `github.event.after`,
 `github.event.head_commit.id`).
