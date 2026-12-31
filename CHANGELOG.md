@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.workflowRunFanout` no longer takes a `contains` of the conclusion compared with
+  another call for a gate. Such a repository can newly fail.
+
 ## 0.7.12 — 2026-12-31
 
 ### Fixed
