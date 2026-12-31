@@ -124,11 +124,21 @@ type pullRequestJob struct {
 	calls    bool
 	// callers are the names of the legs of a job that calls a reusable workflow.
 	callers []string
+	// filter is the filter of the workflow's trigger that keeps it from starting for some pull
+	// request to the branch, or empty.
+	filter string
+}
+
+// reports says whether a context is one of the job's check runs: one of its legs, or, for a job
+// that calls a reusable workflow, a name under one of its legs.
+func (j pullRequestJob) reports(context string) bool {
+	return slices.ContainsFunc(j.checks, func(c producedCheck) bool { return c.name == context }) ||
+		slices.ContainsFunc(j.callers, func(name string) bool { return strings.HasPrefix(context, name+" / ") })
 }
 
 // pullRequestJobs reads the jobs of every workflow directly in .github/workflows that a pull request
 // starts. A workflow that cannot be read is an error: its checks, and so the verdict, are unknown.
-func pullRequestJobs(root string) ([]pullRequestJob, error) {
+func pullRequestJobs(root, branch string) ([]pullRequestJob, error) {
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(workflowDirectory)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -162,9 +172,10 @@ func pullRequestJobs(root string) ([]pullRequestJob, error) {
 		if jobsNode == nil || jobsNode.Kind != yaml.MappingNode {
 			continue
 		}
+		filter := startFilter(triggers(top)["pull_request"].config, branch)
 		for i := 0; i+1 < len(jobsNode.Content); i += 2 {
 			id, body := jobsNode.Content[i].Value, resolve(jobsNode.Content[i+1])
-			j := pullRequestJob{workflow: file, id: id, key: jobsNode.Content[i]}
+			j := pullRequestJob{workflow: file, id: id, key: jobsNode.Content[i], filter: filter}
 			if written(body, "uses") {
 				j.calls = true
 				j.callers, j.known = jobNames(id, body, matrixLegs(body))
@@ -191,7 +202,7 @@ func CheckArmProtection(read ReadProtection) func(recordFile string) ([]finding.
 		if err != nil {
 			return nil, err
 		}
-		jobs, err := pullRequestJobs(root)
+		jobs, err := pullRequestJobs(root, protection.Branch)
 		if err != nil {
 			return nil, err
 		}
@@ -221,13 +232,9 @@ func CheckArmProtection(read ReadProtection) func(recordFile string) ([]finding.
 		}
 
 		allKnown := true
-		produced := map[string]bool{}
 		for _, j := range jobs {
 			if !j.known {
 				allKnown = false
-			}
-			for _, c := range j.checks {
-				produced[c.name] = true
 			}
 		}
 
@@ -255,10 +262,15 @@ func CheckArmProtection(read ReadProtection) func(recordFile string) ([]finding.
 
 		if allKnown {
 			for _, context := range protection.Contexts {
-				if produced[context] || producedByCall(context, jobs) {
+				always := func(j pullRequestJob) bool { return j.filter == "" && j.reports(context) }
+				if slices.ContainsFunc(jobs, always) {
 					continue
 				}
 				message := fmt.Sprintf("the branch %s requires %q, which no job of a pull request workflow reports, so it never appears and a merge waits for ever: remove it from the protection, or fix the name", protection.Branch, context)
+				if at := slices.IndexFunc(jobs, func(j pullRequestJob) bool { return j.reports(context) }); at >= 0 {
+					j := jobs[at]
+					message = fmt.Sprintf("the branch %s requires %q, which job %s in %s reports, but its workflow's pull_request trigger does not start for every pull request to the branch, because of its %s filter, and a merge waits for a check that never appears: start the workflow for every pull request and skip inside it", protection.Branch, context, j.id, j.workflow, j.filter)
+				}
 				if err := report(recordFile, 1, 1, message); err != nil {
 					return nil, err
 				}
@@ -268,12 +280,4 @@ func CheckArmProtection(read ReadProtection) func(recordFile string) ([]finding.
 
 		return found, nil
 	}
-}
-
-// producedByCall says whether a context starts with the name of a job that calls a reusable
-// workflow and " / ": the check runs of a called workflow are named after the caller's job and its own.
-func producedByCall(context string, jobs []pullRequestJob) bool {
-	return slices.ContainsFunc(jobs, func(j pullRequestJob) bool {
-		return slices.ContainsFunc(j.callers, func(name string) bool { return strings.HasPrefix(context, name+" / ") })
-	})
 }

@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `actionsqaci.armProtection` (`check --online`) reports a required check that only a workflow
+  reports whose `pull_request` trigger does not start for every pull request to the branch. Such a
+  repository can newly fail.
 - A job that `needs` another is no longer taken to inherit its skip when its `if:` replaces the
   implied `success()`, as `!failure()` or `!success()` do (`actionsqaci.workflowRunFanout` and the
   documentation-skip checks). Such a repository can newly fail.
