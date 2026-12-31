@@ -501,7 +501,7 @@ func skipsOnGate(jobs *yaml.Node, gates map[string]docsGate) (map[string]bool, m
 				if reads {
 					consulted[need] = true
 				}
-				if reads || (skips[need] && !statusOverride.MatchString(condition)) {
+				if reads || (skips[need] && !overridesSkip(condition)) {
 					skips[id], changed = true, true
 
 					break
@@ -1047,15 +1047,51 @@ var (
 	// conclusionOperand is an operand of && that is the test and nothing more: a comparison of
 	// the conclusion with a value, either way round, or a contains() of it.
 	conclusionOperand = regexp.MustCompile(`^(github\.event\.workflow_run\.conclusion=='[a-z_]*'|'[a-z_]*'==github\.event\.workflow_run\.conclusion|contains\(.*workflow_run\.conclusion.*\)(==true)?)$`)
-	statusOverride    = regexp.MustCompile(`\b(always|cancelled)\(\)`)
+	statusOverride    = regexp.MustCompile(`(?i)\b(always|cancelled)\(\)`)
+	statusOfNeeds     = regexp.MustCompile(`(?i)\b(success|failure)\(\)`)
 	eventTest         = regexp.MustCompile(`^github\.event_name(==|!=)'([a-z_]*)'$`)
 	eventTestReversed = regexp.MustCompile(`^'([a-z_]*)'(==|!=)github\.event_name$`)
 )
+
+// overridesSkip says whether a job's if: can run it although a job it needs was skipped. Any
+// status check function replaces the implied success(): always() and cancelled() always may,
+// and success() or failure() do unless every arm of the || requires one of them as it stands.
+func overridesSkip(condition string) bool {
+	if statusOverride.MatchString(condition) {
+		return true
+	}
+	if !statusOfNeeds.MatchString(condition) {
+		return false
+	}
+
+	return !requiresStatus(strings.TrimSuffix(strings.TrimPrefix(compact(condition), "${{"), "}}"))
+}
+
+// requiresStatus says whether each arm of the || in an expression, whitespace removed, has an
+// operand of && that is success() or failure(), or a group that requires one the same way.
+func requiresStatus(expression string) bool {
+	for _, arm := range splitOutside(expression, "||") {
+		required := slices.ContainsFunc(splitOutside(arm, "&&"), func(operand string) bool {
+			if strings.HasPrefix(operand, "(") && strings.HasSuffix(operand, ")") {
+				return requiresStatus(operand[1 : len(operand)-1])
+			}
+
+			return strings.EqualFold(operand, "success()") || strings.EqualFold(operand, "failure()")
+		})
+		if !required {
+			return false
+		}
+	}
+
+	return true
+}
 
 // allowlisted says whether a job condition admits the watched run's conclusions by naming them,
 // and names none it refuses: a denylist (!= 'success') admits cancelled and skipped, and so may a
 // negated or compared group that holds the test. Every arm of an || has to be gated.
 func allowlisted(condition string) bool {
+	// GitHub reads context names and compares strings without regard to case.
+	condition = strings.ToLower(condition)
 	expression := strings.TrimSuffix(strings.TrimPrefix(compact(condition), "${{"), "}}")
 
 	return conclusionAllowed.MatchString(condition) && !conclusionDenied.MatchString(condition) &&
@@ -1145,7 +1181,7 @@ func CheckWorkflowRunFanout(file string) ([]finding.Finding, error) {
 			condition = ifNode.Value
 		}
 		needs, needing := list(body, "needs")
-		inherits := needing && len(needs) > 0 && !statusOverride.MatchString(condition)
+		inherits := needing && len(needs) > 0 && !overridesSkip(condition)
 		if allowlisted(condition) || inherits {
 			continue
 		}
