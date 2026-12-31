@@ -48,7 +48,7 @@ func Lanes(reg *registry.Registry) []check.Lane {
 			Run:      actionlint.LintAction,
 			Isolated: true,
 			Covers:   check.Actions,
-			Partial:  true,
+			Partial:  actionlint.ChecksShell,
 		},
 		{
 			Name:    "firstParty",

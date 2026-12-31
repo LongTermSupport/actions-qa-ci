@@ -485,8 +485,8 @@ func noteUnanalysed(lanes []check.Lane, files []string, stderr io.Writer) error 
 		}
 		selecting := check.Selecting(lanes, file)
 		switch {
-		case slices.ContainsFunc(selecting, func(lane check.Lane) bool { return !lane.Guard && !lane.Partial }):
-		case slices.ContainsFunc(selecting, func(lane check.Lane) bool { return lane.Partial }):
+		case slices.ContainsFunc(selecting, func(lane check.Lane) bool { return !lane.Guard && lane.Partial == nil }):
+		case slices.ContainsFunc(selecting, func(lane check.Lane) bool { return lane.Partial != nil && lane.Partial(file) }):
 			partial = append(partial, finding.DisplayPath(file))
 		default:
 			skipped = append(skipped, finding.DisplayPath(file))
