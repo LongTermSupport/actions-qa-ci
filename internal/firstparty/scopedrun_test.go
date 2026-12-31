@@ -191,3 +191,22 @@ func TestAnEventConditionThatIsNoFullRunTriggerIsNotAFinding(t *testing.T) {
 		}
 	}
 }
+
+// GitHub reads a context name without regard to case, and takes a property written as an index.
+func TestAnEventConditionIsReadInAnySpelling(t *testing.T) {
+	cases := map[string]int{
+		"GitHub.Event_Name == 'push'":                          1,
+		"github.REF == 'refs/heads/main'":                      1,
+		"github['event_name'] == 'push'":                       1,
+		"github [ 'ref' ] == 'refs/heads/main'":                1,
+		"github['event']['schedule'] == '17 3 * * 1'":          1,
+		"GitHub.Event.Pull_Request.Draft == false":             0,
+		"github.event['pull_request'].head.repo.fork == false": 0,
+	}
+	for condition, want := range cases {
+		text := strings.Replace(greenScoped, "    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n", "    if: needs.scope.outputs.scope != 'docs' && !cancelled() && "+condition+"\n", 1)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text}); len(got) != want {
+			t.Errorf("%s: %v, want %d findings", condition, got, want)
+		}
+	}
+}
