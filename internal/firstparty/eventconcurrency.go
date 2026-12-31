@@ -66,8 +66,7 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 		if !grouped || !canCancel(concurrency) || judgedForPush {
 			continue
 		}
-		// GitHub reads context names without regard to case.
-		rest := oneBranchValues.ReplaceAllString(strings.ToLower(strings.Join(strings.Fields(group), "")), "")
+		rest := oneBranchValues.ReplaceAllString(asRead(strings.Join(strings.Fields(group), "")), "")
 		differs := differsByEvent.FindString(rest)
 		if differs == "" {
 			continue

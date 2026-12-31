@@ -44,7 +44,7 @@
     },
     {
       "id": "event-concurrency-group-not-evaluated",
-      "description": "actionsqaci.eventConcurrencyKey matches a concurrency group as text and does not evaluate it, so a group that gives both events one value written another way is reported, and one that differs through a context it does not list (env, needs, a matrix value) or a context written with an index (github['ref']) is not. It takes a push to main, or to master where the branches filter names it, to be a push to the default branch."
+      "description": "actionsqaci.eventConcurrencyKey matches a concurrency group as text and does not evaluate it, so a group that gives both events one value written another way is reported, and one that differs through a context it does not list (env, needs, a matrix value) or through a computed index or a context read whole (toJSON(github)), is not. It takes a push to main, or to master where the branches filter names it, to be a push to the default branch."
     },
     {
       "id": "push-concurrency-condition-not-evaluated",

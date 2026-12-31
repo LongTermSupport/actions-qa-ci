@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.scopedRun` reports an event condition written with space around a dot, or that reads
+  `github` or `github.event` whole or through a computed index.
+- `actionsqaci.pushConcurrency` and `actionsqaci.eventConcurrencyKey` read a property written as
+  an index, such as `github['sha']`. Such a repository can newly fail.
+
 ## 0.7.11 — 2026-12-31
 
 ### Fixed

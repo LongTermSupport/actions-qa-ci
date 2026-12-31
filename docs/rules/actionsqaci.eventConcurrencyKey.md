@@ -6,7 +6,8 @@ A workflow that both a `push` to a branch and a `pull_request` start, with a `co
 `cancel-in-progress` can be true, resolves to the same group for both events on one branch.
 `github.head_ref || github.ref_name` does: it is the branch's bare name in both.
 
-The group is matched as text with its whitespace removed, not evaluated (`dbf.json`,
+The group is matched as text with its whitespace removed, in any case and with `github['ref']`
+read as `github.ref`, not evaluated (`dbf.json`,
 `event-concurrency-group-not-evaluated`). Once `github.head_ref || github.ref_name` and
 `github.event.pull_request.head.ref || github.ref_name` are set aside, with any per-run fallback
 written after them (it is never reached), a group that still uses
