@@ -439,6 +439,9 @@ func TestScheduleBudgetCountsTheRunsADayOfEveryCron(t *testing.T) {
 		"two crons adding up":        {schedule("7 "+every("2")+" * * *", "37 "+every("2")+" * * *"), 0, ""},
 		"two crons over the budget":  {schedule("7 * * * *", "37 * * * *"), 1, "48 runs a day"},
 		"a start with a step":        {schedule("5/15 * * * *"), 1, "96 runs a day"},
+		"a start with a step of one": {schedule("0/1 * * * *"), 1, "1440 runs a day"},
+		"a later start, step of one": {schedule("7/1 9 * * *"), 1, "53 runs a day"},
+		"hours from one on, by one":  {schedule("23 5/1 * * *"), 0, ""},
 		"a cron that cannot be read": {schedule("@hourly"), 1, "cannot be read"},
 		"no schedule":                {"on: push\n" + oneJob, 0, ""},
 	}
