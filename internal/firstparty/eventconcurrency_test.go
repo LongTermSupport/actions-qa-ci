@@ -15,6 +15,7 @@ func TestEventConcurrencyKeyRequiresOneGroupForAPushAndAPullRequestOfABranch(t *
 	byRef := group("ci-${{ github.head_ref || github.ref }}", "true")
 	byBranch := group("ci-${{ github.head_ref || github.ref_name }}", "true")
 	const masterPush = "on:\n  push:\n    branches: [master, 'release/**']\n  pull_request:\n"
+	const mainPush = "on:\n  push:\n    branches: [main, 'release/**']\n  pull_request:\n"
 	const perRunJob = "jobs:\n  a:\n    concurrency:\n      group: x-${{ github.sha }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
 
 	cases := map[string]struct {
@@ -61,6 +62,9 @@ func TestEventConcurrencyKeyRequiresOneGroupForAPushAndAPullRequestOfABranch(t *
 		"master, a per-run job group under a top one": {masterPush + byBranch + perRunJob, 1},
 		"master, a per-run job group alone":           {masterPush + perRunJob, 0},
 		"master, a per-run top group":                 {masterPush + group("ci-${{ github.sha }}", "true") + oneJob, 0},
+		"main, a per-run job group under a top one":   {mainPush + byBranch + perRunJob, 1},
+		"main, a per-run job group alone":             {mainPush + perRunJob, 0},
+		"main, a per-run top group":                   {mainPush + group("ci-${{ github.sha }}", "true") + oneJob, 0},
 	}
 
 	for name, c := range cases {
