@@ -1046,6 +1046,7 @@ var (
 	conclusionDenied  = regexp.MustCompile(`workflow_run\.conclusion\s*!=|!=\s*github\.event\.workflow_run\.conclusion|!\s*contains\(.*workflow_run\.conclusion|contains\(.*workflow_run\.conclusion[^()]*\)\s*(==\s*false|!=\s*true)`)
 	statusOverride    = regexp.MustCompile(`\b(always|cancelled)\(\)`)
 	eventTest         = regexp.MustCompile(`^github\.event_name(==|!=)'([a-z_]*)'$`)
+	eventTestReversed = regexp.MustCompile(`^'([a-z_]*)'(==|!=)github\.event_name$`)
 )
 
 // allowlisted says whether a job condition admits the watched run's conclusions by naming them,
@@ -1067,9 +1068,15 @@ func gatesEveryArm(expression string) bool {
 			if strings.HasPrefix(operand, "(") && strings.HasSuffix(operand, ")") {
 				return gatesEveryArm(operand[1 : len(operand)-1])
 			}
+			operator, name := "", ""
 			if event := eventTest.FindStringSubmatch(operand); event != nil {
+				operator, name = event[1], event[2]
+			} else if event := eventTestReversed.FindStringSubmatch(operand); event != nil {
+				operator, name = event[2], event[1]
+			}
+			if operator != "" {
 				// == names another event, or != names this one.
-				return (event[1] == "==") != strings.EqualFold(event[2], "workflow_run")
+				return (operator == "==") != strings.EqualFold(name, "workflow_run")
 			}
 
 			return conclusionAllowed.MatchString(operand) && !strings.HasPrefix(operand, "!")
@@ -1246,16 +1253,16 @@ func runsPerDay(cron string) (int, bool) {
 func cronValues(field string, low, high int, names []string) (int, bool) {
 	selected := map[int]bool{}
 	for _, part := range strings.Split(field, ",") {
-		base, step := part, 1
+		base, step, stepped := part, 1, false
 		if slash := strings.IndexByte(part, '/'); slash >= 0 {
 			n, err := strconv.Atoi(part[slash+1:])
 			if err != nil || n < 1 {
 				return 0, false
 			}
-			base, step = part[:slash], n
+			base, step, stepped = part[:slash], n, true
 		}
 
-		from, to, readable := cronRange(base, step, low, high, names)
+		from, to, readable := cronRange(base, stepped, low, high, names)
 		if !readable {
 			return 0, false
 		}
@@ -1269,7 +1276,7 @@ func cronValues(field string, low, high int, names []string) (int, bool) {
 
 // cronRange is the first and last value of one part of a field before its step: all of them for
 // `*`, a range as written, and for a single value with a step, that value to the end.
-func cronRange(base string, step, low, high int, names []string) (int, int, bool) {
+func cronRange(base string, stepped bool, low, high int, names []string) (int, int, bool) {
 	if base == "*" {
 		return low, high, true
 	}
@@ -1280,7 +1287,7 @@ func cronRange(base string, step, low, high int, names []string) (int, int, bool
 		return from, to, okFrom && okTo && from <= to
 	}
 	n, ok := cronNumber(base, low, high, names)
-	if step > 1 {
+	if stepped {
 		return n, high, ok
 	}
 

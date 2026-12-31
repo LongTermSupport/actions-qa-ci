@@ -7,8 +7,10 @@
 - `actionsqaci.workflowRunFanout` no longer takes a negated or compared test of the watched run's
   conclusion, such as `!(conclusion == 'success')`, for a gate. Such a repository can newly fail.
 - `actionsqaci.workflowRunFanout` no longer passes a condition with an `||` arm that admits a
-  watched run without testing its conclusion (a conclusion test, or a ref test, say). Such a
-  repository can newly fail.
+  watched run without testing its conclusion, such as a conclusion test `||` a test of the ref.
+  Such a repository can newly fail. A `github.event_name` comparison is read either way round.
+- `actionsqaci.scheduleBudget` counts a single cron value with a step, `0/1` included, from that
+  value to the end of the field. Such a repository can newly fail.
 
 ## 0.7.7 — 2026-12-30
 
