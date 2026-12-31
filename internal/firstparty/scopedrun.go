@@ -26,9 +26,15 @@ var eventCondition = regexp.MustCompile(`github\.(event_name|ref|ref_name|ref_ty
 // matched, so every other read of github.event stays a finding.
 var eventGuard = regexp.MustCompile(`github\.event\.pull_request\.(draft|head\.repo\.(fork|full_name))\b`)
 
+// indexedProperty is a property written as an index, such as ['ref'], with the space before it.
+var indexedProperty = regexp.MustCompile(`\s*\[\s*'([a-z0-9_-]+)'\s*\]`)
+
 // decidesByEvent says whether a condition reads what started the run beyond the allowed guards.
+// GitHub reads a context name without regard to case, and an index as the property it names.
 func decidesByEvent(condition string) bool {
-	return eventCondition.MatchString(eventGuard.ReplaceAllString(condition, ""))
+	read := indexedProperty.ReplaceAllString(strings.ToLower(condition), ".$1")
+
+	return eventCondition.MatchString(eventGuard.ReplaceAllString(read, ""))
 }
 
 // triggerEvents names, for each trigger, the event of on: it needs to fire at all.

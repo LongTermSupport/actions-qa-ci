@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.scopedRun` reads an event condition without regard to case and with a property
+  written as an index, such as `GitHub.Event_Name` or `github['ref']`. Such a repository can newly
+  fail.
+
 ## 0.7.10 — 2026-12-31
 
 ### Fixed
