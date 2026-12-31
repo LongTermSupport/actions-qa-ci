@@ -16,17 +16,14 @@ const EventConcurrencyKey = finding.ToolPrefix + ".eventConcurrencyKey"
 
 var (
 	// oneBranchValues are the ways, whitespace removed, to write the branch so that both events
-	// give its bare name.
-	oneBranchValues = strings.NewReplacer(
-		"github.head_ref||github.ref_name", "",
-		"github.event.pull_request.head.ref||github.ref_name", "",
-	)
+	// give its bare name. A fallback after them is never reached, as ref_name is always set.
+	oneBranchValues = regexp.MustCompile(`(github\.head_ref|github\.event\.pull_request\.head\.ref)\|\|github\.ref_name(\|\|github\.(sha|run_id|run_number|run_attempt|event\.after|event\.head_commit\.id)\b)*`)
 	// oneEvent is a job condition that admits one of the two events, so the job's group is never
 	// shared between them.
 	oneEvent = regexp.MustCompile(`github\.event_name=='(push|pull_request)'`)
 	// differsByEvent are the contexts that do not hold the same value in a push run and in a pull
 	// request run of one branch.
-	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|event\.(pull_request|number|ref))\b`)
+	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|sha|run_id|run_number|event\.(pull_request|number|ref|after|head_commit))\b`)
 )
 
 const eventConcurrencyFix = "key the group on github.head_ref || github.ref_name, which is the branch's name in both, for example group: \"${{ github.workflow }}-${{ github.head_ref || github.ref_name }}\""
@@ -65,7 +62,7 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 			continue
 		}
 		// GitHub reads context names without regard to case.
-		rest := oneBranchValues.Replace(strings.ToLower(strings.Join(strings.Fields(group), "")))
+		rest := oneBranchValues.ReplaceAllString(strings.ToLower(strings.Join(strings.Fields(group), "")), "")
 		differs := differsByEvent.FindString(rest)
 		if differs == "" {
 			continue

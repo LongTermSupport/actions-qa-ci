@@ -19,6 +19,15 @@ func TestEventConcurrencyKeyRequiresOneGroupForAPushAndAPullRequestOfABranch(t *
 		findings int
 	}{
 		"head_ref or ref":           {both + byRef + oneJob, 1},
+		"the sha, no push to main":  {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.sha }}", "true") + oneJob, 1},
+		"the run id, likewise":      {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.head_ref || github.run_id }}", "true") + oneJob, 1},
+		"the run number, likewise":  {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.run_number }}", "true") + oneJob, 1},
+		"the pushed commit, judged": {both + group("ci-${{ github.event.head_commit.id }}", "true") + oneJob, 0},
+		"the commit, no push main":  {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.event.head_commit.id }}", "true") + oneJob, 1},
+		"run id after the branch":   {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.head_ref || github.ref_name || github.run_id }}", "true") + oneJob, 0},
+		"sha after the branch":      {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.event.pull_request.head.ref || github.ref_name || github.sha }}", "true") + oneJob, 0},
+		"two after the branch":      {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.head_ref || github.ref_name || github.sha || github.run_id }}", "true") + oneJob, 0},
+		"sha beside the branch":     {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.head_ref || github.ref_name }}-${{ github.sha }}", "true") + oneJob, 1},
 		"ref alone":                 {both + group("ci-${{ github.ref }}", "true") + oneJob, 1},
 		"ref_name alone":            {both + group("ci-${{ github.ref_name }}", "true") + oneJob, 1},
 		"head_ref alone":            {both + group("ci-${{ github.head_ref }}", "true") + oneJob, 1},
