@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.12 — 2026-12-31
+
 ### Fixed
 
 - `actionsqaci.scopedRun` reports an event condition written with space around a dot, or that reads
