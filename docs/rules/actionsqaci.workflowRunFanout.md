@@ -8,7 +8,7 @@ allowlist:
 
 - its `if:` compares `github.event.workflow_run.conclusion` with a value (`== 'failure'`, or
   `contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)`), and
-  never with `!=` or a negated `contains`;
+  never with `!=`, a negated `contains`, or a negated or compared group holding the test;
 - or it `needs` a job, and so inherits that job's skip, without overriding it with `always()` or
   `cancelled()`.
 

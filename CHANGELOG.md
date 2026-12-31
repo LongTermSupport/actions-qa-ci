@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.workflowRunFanout` no longer takes a negated or compared test of the watched run's
+  conclusion, such as `!(conclusion == 'success')`, for a gate. Such a repository can newly fail.
+
 ## 0.7.7 — 2026-12-30
 
 ### Fixed

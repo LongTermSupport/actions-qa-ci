@@ -1043,14 +1043,16 @@ func everyJobHasAGroup(top *yaml.Node) bool {
 
 var (
 	conclusionAllowed = regexp.MustCompile(`workflow_run\.conclusion\s*==\s*'|'[a-z_]*'\s*==\s*github\.event\.workflow_run\.conclusion|contains\(.*workflow_run\.conclusion`)
-	conclusionDenied  = regexp.MustCompile(`workflow_run\.conclusion\s*!=|!=\s*github\.event\.workflow_run\.conclusion|!\s*contains\(.*workflow_run\.conclusion`)
+	conclusionDenied  = regexp.MustCompile(`workflow_run\.conclusion\s*!=|!=\s*github\.event\.workflow_run\.conclusion|!\s*contains\(.*workflow_run\.conclusion|contains\(.*workflow_run\.conclusion[^()]*\)\s*(==\s*false|!=\s*true)`)
 	statusOverride    = regexp.MustCompile(`\b(always|cancelled)\(\)`)
 )
 
 // allowlisted says whether a job condition admits the watched run's conclusions by naming them,
-// and names none it refuses: a denylist (!= 'success') admits cancelled and skipped.
+// and names none it refuses: a denylist (!= 'success') admits cancelled and skipped, and so may a
+// negated or compared group that holds the test.
 func allowlisted(condition string) bool {
-	return conclusionAllowed.MatchString(condition) && !conclusionDenied.MatchString(condition)
+	return conclusionAllowed.MatchString(condition) && !conclusionDenied.MatchString(condition) &&
+		!altersGroup(compact(condition), "workflow_run.conclusion")
 }
 
 // CheckWorkflowRunFanout is the check on one workflow started by workflow_run on a completed
