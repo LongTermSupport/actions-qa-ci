@@ -1044,6 +1044,9 @@ func everyJobHasAGroup(top *yaml.Node) bool {
 var (
 	conclusionAllowed = regexp.MustCompile(`workflow_run\.conclusion\s*==\s*'|'[a-z_]*'\s*==\s*github\.event\.workflow_run\.conclusion|contains\(.*workflow_run\.conclusion`)
 	conclusionDenied  = regexp.MustCompile(`workflow_run\.conclusion\s*!=|!=\s*github\.event\.workflow_run\.conclusion|!\s*contains\(.*workflow_run\.conclusion|contains\(.*workflow_run\.conclusion[^()]*\)\s*(==\s*false|!=\s*true)`)
+	// conclusionOperand is an operand of && that is the test and nothing more: a comparison of
+	// the conclusion with a value, either way round, or a contains() of it.
+	conclusionOperand = regexp.MustCompile(`^(github\.event\.workflow_run\.conclusion=='[a-z_]*'|'[a-z_]*'==github\.event\.workflow_run\.conclusion|contains\(.*workflow_run\.conclusion.*\)(==true)?)$`)
 	statusOverride    = regexp.MustCompile(`(?i)\b(always|cancelled)\(\)`)
 	statusOfNeeds     = regexp.MustCompile(`(?i)\b(success|failure)\(\)`)
 	eventTest         = regexp.MustCompile(`^github\.event_name(==|!=)'([a-z_]*)'$`)
@@ -1087,6 +1090,8 @@ func requiresStatus(expression string) bool {
 // and names none it refuses: a denylist (!= 'success') admits cancelled and skipped, and so may a
 // negated or compared group that holds the test. Every arm of an || has to be gated.
 func allowlisted(condition string) bool {
+	// GitHub reads context names and compares strings without regard to case.
+	condition = strings.ToLower(condition)
 	expression := strings.TrimSuffix(strings.TrimPrefix(compact(condition), "${{"), "}}")
 
 	return conclusionAllowed.MatchString(condition) && !conclusionDenied.MatchString(condition) &&
@@ -1113,7 +1118,7 @@ func gatesEveryArm(expression string) bool {
 				return (operator == "==") != strings.EqualFold(name, "workflow_run")
 			}
 
-			return conclusionAllowed.MatchString(operand) && !strings.HasPrefix(operand, "!")
+			return conclusionOperand.MatchString(operand)
 		})
 		if !gated {
 			return false

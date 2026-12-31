@@ -7,6 +7,11 @@
 - A job that `needs` another is no longer taken to inherit its skip when its `if:` replaces the
   implied `success()`, as `!failure()` or `!success()` do (`actionsqaci.workflowRunFanout` and the
   documentation-skip checks). Such a repository can newly fail.
+- `actionsqaci.workflowRunFanout` no longer takes a conclusion test that is compared again, such
+  as `false == contains(…)` or `conclusion == 'success' == false`, for a gate. Such a repository
+  can newly fail.
+- `actionsqaci.workflowRunFanout` reads the conclusion test without regard to case, as GitHub
+  does, so `== 'Failure'` is a gate.
 
 ## 0.7.8 — 2026-12-31
 
