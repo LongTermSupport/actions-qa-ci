@@ -17,11 +17,15 @@ func TestEventConcurrencyKeyRequiresOneGroupForAPushAndAPullRequestOfABranch(t *
 	const masterPush = "on:\n  push:\n    branches: [master, 'release/**']\n  pull_request:\n"
 	const mainPush = "on:\n  push:\n    branches: [main, 'release/**']\n  pull_request:\n"
 	const perRunJob = "jobs:\n  a:\n    concurrency:\n      group: x-${{ github.sha }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	shapeJob := "jobs:\n  a:\n    concurrency:\n      group: " + prGroup + "\n      cancel-in-progress: " + prCancel + "\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
 
 	cases := map[string]struct {
 		text     string
 		findings int
 	}{
+		"main, the accepted shape on a job under a top one":   {mainPush + byBranch + shapeJob, 0},
+		"master, the accepted shape at the top":               {masterPush + group(prGroup, prCancel) + oneJob, 0},
+		"master, the accepted shape on a job under a top one": {masterPush + byBranch + shapeJob, 0},
 		"head_ref or ref":                             {both + byRef + oneJob, 1},
 		"the sha, no push to main":                    {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.sha }}", "true") + oneJob, 1},
 		"the run id, likewise":                        {"on:\n  push:\n    branches: ['feature/**']\n  pull_request:\n" + group("ci-${{ github.head_ref || github.run_id }}", "true") + oneJob, 1},
