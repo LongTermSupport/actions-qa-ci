@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.eventConcurrencyKey` judges a job's per-run concurrency group under a workflow's
+  `concurrency`, which no rule reported. Such a repository can newly fail.
+
 ## 0.7.9 — 2026-12-31
 
 ### Fixed
