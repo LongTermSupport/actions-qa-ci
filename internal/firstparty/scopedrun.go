@@ -26,15 +26,27 @@ var eventCondition = regexp.MustCompile(`github\.(event_name|ref|ref_name|ref_ty
 // matched, so every other read of github.event stays a finding.
 var eventGuard = regexp.MustCompile(`github\.event\.pull_request\.(draft|head\.repo\.(fork|full_name))\b`)
 
-// indexedProperty is a property written as an index, such as ['ref'], with the space before it.
-var indexedProperty = regexp.MustCompile(`\s*\[\s*'([a-z0-9_-]+)'\s*\]`)
+var (
+	// indexedProperty is a property written as an index, such as ['ref'], with the space before it.
+	indexedProperty = regexp.MustCompile(`\s*\[\s*'([a-z0-9_-]+)'\s*\]`)
+	spacedDot       = regexp.MustCompile(`\s*\.\s*`)
+	// wholeContext is the github context or its event read whole, as toJSON takes it, or through
+	// an index that asRead could not write as a property: what is read from it is not known.
+	// A name that only ends in github, such as matrix.github or inputs.skip-github, is another.
+	wholeContext = regexp.MustCompile(`(^|[^a-z0-9_.-])github(\.event)?\s*[\[),]`)
+)
+
+// asRead is a text in the one spelling its context names are matched in: GitHub reads them
+// without regard to case, takes space around a dot, and reads an index as the property it names.
+func asRead(text string) string {
+	return indexedProperty.ReplaceAllString(spacedDot.ReplaceAllString(strings.ToLower(text), "."), ".$1")
+}
 
 // decidesByEvent says whether a condition reads what started the run beyond the allowed guards.
-// GitHub reads a context name without regard to case, and an index as the property it names.
 func decidesByEvent(condition string) bool {
-	read := indexedProperty.ReplaceAllString(strings.ToLower(condition), ".$1")
+	read := eventGuard.ReplaceAllString(asRead(condition), "")
 
-	return eventCondition.MatchString(eventGuard.ReplaceAllString(read, ""))
+	return eventCondition.MatchString(read) || wholeContext.MatchString(read)
 }
 
 // triggerEvents names, for each trigger, the event of on: it needs to fire at all.

@@ -967,20 +967,19 @@ const cancelOnPullRequestOnly = "${{github.event_name=='pull_request'}}"
 // cancels on pull_request alone: then a pull request's runs collapse and every push's run is
 // built to the end, which is that workflow's stated choice.
 func perRunOf(concurrency *yaml.Node, group string) string {
-	compact := strings.Join(strings.Fields(group), "")
+	compact := asRead(strings.Join(strings.Fields(group), ""))
 	_, cancel := entry(concurrency, "cancel-in-progress")
 	if concurrency != nil && concurrency.Kind == yaml.MappingNode && cancel != nil && cancel.Kind == yaml.ScalarNode &&
-		strings.Join(strings.Fields(cancel.Value), "") == cancelOnPullRequestOnly {
+		asRead(strings.Join(strings.Fields(cancel.Value), "")) == cancelOnPullRequestOnly {
 		compact = perRunOnPushOnly.ReplaceAllString(compact, "$1")
 	}
 
 	return perRun(compact)
 }
 
-// perRun names the per-run context a group is built from, or is empty. GitHub reads a context
-// name without regard to case.
+// perRun names the per-run context a group is built from, or is empty.
 func perRun(group string) string {
-	compact := strings.ToLower(strings.Join(strings.Fields(group), ""))
+	compact := asRead(strings.Join(strings.Fields(group), ""))
 	for _, context := range perRunContexts {
 		if strings.Contains(compact, context) {
 			return context

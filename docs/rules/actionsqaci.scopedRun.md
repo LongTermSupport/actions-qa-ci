@@ -78,7 +78,8 @@ holds it to the standard:
 - **No condition outside the named set.** An `if:` of a QA job (one whose `needs` names the
   gate) or of one of its steps that reads what started the run (`github.event_name`,
   `github.ref`, `github.ref_name`, `github.ref_type`, `github.head_ref`, `github.base_ref`, or any
-  `github.event.*` field, in any case and with a property written as `['ref']` too) decides by
+  `github.event.*` field, in any case, with space around a dot or a property written as `['ref']`
+  too, or that reads `github` or `github.event` whole or through a computed index) decides by
   itself when more runs, and is reported. Two guards name no
   full-run trigger and are allowed: the draft state (`github.event.pull_request.draft`) and where
   the branch lives (`github.event.pull_request.head.repo.fork`, `.full_name`). A job that does not need

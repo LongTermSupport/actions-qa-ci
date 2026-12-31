@@ -5,7 +5,7 @@
 A workflow that a push to the default branch starts has a `concurrency` group, at the top of the workflow or
 on every job, and the group is not built from a value that differs in every run (`github.sha`,
 `github.run_id`, `github.run_number`, `github.run_attempt`, `github.event.after`,
-`github.event.head_commit.id`).
+`github.event.head_commit.id`), written in any case or as `github['sha']`.
 
 A push trigger counts when its `branches` filter admits `main` (read in order, last match wins),
 its `branches-ignore` does not leave `main` out, or it has neither. A push filtered to tags alone
