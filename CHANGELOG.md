@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.11 — 2026-12-31
+
 ### Fixed
 
 - `actionsqaci.scopedRun` reads an event condition without regard to case and with a property
