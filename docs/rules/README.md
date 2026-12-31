@@ -30,7 +30,7 @@ Generated from the registry; do not edit. Regenerate it with
 | `actionsqaci.inlineSuppression` | No comment tells zizmor, ratchet or ShellCheck to leave a finding out | [page](actionsqaci.inlineSuppression.md) |
 | `actionsqaci.lintCoverage` | Every git-tracked file that is workflow-shaped or action-shaped is analysed, or declared unanalysed with a justification | [page](actionsqaci.lintCoverage.md) |
 | `actionsqaci.nativeSuppressionConfig` | No tool's own configuration file suppresses a finding: zizmor's file, an actionlint ignore, a pinact ignore_actions | [page](actionsqaci.nativeSuppressionConfig.md) |
-| `actionsqaci.pushConcurrency` | A workflow triggered by a push to main has a concurrency group keyed so that runs on main collapse | [page](actionsqaci.pushConcurrency.md) |
+| `actionsqaci.pushConcurrency` | A workflow triggered by a push to the default branch has a concurrency group keyed so that runs on it collapse | [page](actionsqaci.pushConcurrency.md) |
 | `actionsqaci.requiredChecks` | Every status check the project record requires is the name of a job in a workflow triggered on pull_request | [page](actionsqaci.requiredChecks.md) |
 | `actionsqaci.scheduleBudget` | A workflow's cron schedules start no more runs a day than the budget, hourly unless the project record states less | [page](actionsqaci.scheduleBudget.md) |
 | `actionsqaci.scopedRun` | A QA workflow has an actions-qa scope gate, runs in the scope of the change, and runs its full suite only on a named trigger the project declares | [page](actionsqaci.scopedRun.md) |

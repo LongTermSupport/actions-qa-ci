@@ -50,7 +50,7 @@ func TriggerRules(known func(id string) bool) []registry.Rule {
 		Check:   CheckScopedRun(known),
 	}, {
 		ID:      PushConcurrency,
-		Summary: "A workflow triggered by a push to main has a concurrency group keyed so that runs on main collapse",
+		Summary: "A workflow triggered by a push to the default branch has a concurrency group keyed so that runs on it collapse",
 		Check:   CheckPushConcurrency,
 	}, {
 		ID:      EventConcurrencyKey,

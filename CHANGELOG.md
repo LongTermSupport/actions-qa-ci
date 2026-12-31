@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- The one-line summary of `actionsqaci.pushConcurrency` says the default branch, not `main`. A
+  repository that keeps a generated agent summary fails `actionsqaci.agentSummaryCurrent` until it
+  runs `actions-qa rules --write-agent-summary` again.
+
 ## 0.7.10 — 2026-12-31
 
 ### Fixed
