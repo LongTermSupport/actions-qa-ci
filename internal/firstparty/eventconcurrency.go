@@ -31,8 +31,8 @@ const eventConcurrencyFix = "key the group on github.head_ref || github.ref_name
 // CheckEventConcurrencyKey is the check on one workflow that a push to a branch and a pull
 // request both start: a finding at each concurrency that can cancel a run in progress and whose
 // group, matched as text, differs between the two for one branch. Where a push can start on the
-// default branch, a group built per run is actionsqaci.pushConcurrency's to judge and is left
-// alone.
+// default branch, a group built per run that actionsqaci.pushConcurrency reads is its to judge
+// and is left alone.
 func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 	top, err := readWorkflow(file)
 	if err != nil || top == nil {
@@ -57,7 +57,11 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 	for _, owner := range owners {
 		key, concurrency := entry(owner, "concurrency")
 		group, grouped := groupOf(concurrency)
-		judgedForPush := perRun(group) != "" && admitsDefaultBranch(push.config)
+		// Where only master stands for the default branch, only what pushConcurrency reports is
+		// left to it: a per-run group at the top, or on a job where the top has no concurrency.
+		readByPush := owner == top || valueOf(top, "concurrency") == nil
+		judgedForPush := (perRun(group) != "" && admitsMain(push.config)) ||
+			(readByPush && perRunOf(concurrency, group) != "" && admitsDefaultBranch(push.config))
 		if !grouped || !canCancel(concurrency) || judgedForPush {
 			continue
 		}

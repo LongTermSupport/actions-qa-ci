@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- `actionsqaci.pushConcurrency` judges a push trigger whose `branches` filter names `master`, not
+  only `main`. Such a repository can newly fail.
 - `actionsqaci.armProtection` (`check --online`) reports a required check that only a workflow
   reports whose `pull_request` trigger does not start for every pull request to the branch. Such a
   repository can newly fail.

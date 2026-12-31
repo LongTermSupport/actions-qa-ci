@@ -896,16 +896,26 @@ func checkDocsOnlyRecord(known func(id string) bool, recordFile string) ([]findi
 	return found, nil
 }
 
-// defaultBranches are the branches a push to which is a push to main. The default branch of the
-// repository is not read (dbf.json, push-concurrency-default-branch-is-main).
+// defaultBranches are the branches taken for the default branch. The repository's own is not
+// read, so master stands for it only where a filter names it (dbf.json,
+// push-concurrency-default-branch-is-main).
 var defaultBranches = []string{"main"}
 
 // perRunContexts are the expression contexts that differ in every run, so a concurrency group
 // built from one never holds two runs and collapses nothing.
 var perRunContexts = []string{"github.sha", "github.run_id", "github.run_number", "github.run_attempt", "github.event.after", "github.event.head_commit.id"}
 
-// admitsDefaultBranch says whether a push trigger starts the workflow for a push to main.
+// admitsDefaultBranch says whether a push trigger starts the workflow for a push to the default
+// branch: main, or master where the branches filter names it.
 func admitsDefaultBranch(config *yaml.Node) bool {
+	branches, filtered := list(config, "branches")
+	namesMaster := filtered && slices.Contains(branches, "master") && ghfilter.Included(branches, "master")
+
+	return admitsMain(config) || (namesMaster && !tagsOnly(config))
+}
+
+// admitsMain says whether a push trigger starts the workflow for a push to main.
+func admitsMain(config *yaml.Node) bool {
 	if tagsOnly(config) {
 		return false
 	}
@@ -984,10 +994,10 @@ const perRunOnPushFix = "a run per push is kept only in the shape group: \"...${
 
 const concurrencyFix = "add at the top of the workflow concurrency: {group: \"${{ github.workflow }}-${{ github.ref }}\"}; cancel-in-progress stays this repository's choice (true cancels a superseded run, false lets the running one finish and keeps only the newest pending run); where a branch push and a pull request both start it, key on github.head_ref || github.ref_name instead (actionsqaci.eventConcurrencyKey)"
 
-// CheckPushConcurrency is the check on one workflow triggered by a push to main: a finding when
-// it has no concurrency group, or one built from a value that differs in every run, so each
-// push to main runs to the end however many follow it. Jobs that each carry a group are
-// accepted in place of a workflow-level one.
+// CheckPushConcurrency is the check on one workflow triggered by a push to the default branch:
+// a finding when it has no concurrency group, or one built from a value that differs in every
+// run, so each such push runs to the end however many follow it. Jobs that each carry a group
+// are accepted in place of a workflow-level one.
 func CheckPushConcurrency(file string) ([]finding.Finding, error) {
 	top, err := readWorkflow(file)
 	if err != nil || top == nil {
@@ -1006,11 +1016,11 @@ func CheckPushConcurrency(file string) ([]finding.Finding, error) {
 	case key == nil && everyJobHasAGroup(top):
 		return nil, nil
 	case key == nil:
-		message = "pushes to main start this workflow and it has no concurrency, so every push runs to the end however many follow it; " + concurrencyFix
+		message = "pushes to the default branch start this workflow and it has no concurrency, so every push runs to the end however many follow it; " + concurrencyFix
 	case !grouped:
-		message, line = "pushes to main start this workflow and its concurrency has no group, so nothing collapses; "+concurrencyFix, key.Line
+		message, line = "pushes to the default branch start this workflow and its concurrency has no group, so nothing collapses; "+concurrencyFix, key.Line
 	case perRunOf(concurrency, group) != "":
-		message, line = fmt.Sprintf("pushes to main start this workflow and its concurrency group is built from %s, which differs in every run, so no two runs share it and nothing collapses; %s; %s", perRunOf(concurrency, group), concurrencyFix, perRunOnPushFix), key.Line
+		message, line = fmt.Sprintf("pushes to the default branch start this workflow and its concurrency group is built from %s, which differs in every run, so no two runs share it and nothing collapses; %s; %s", perRunOf(concurrency, group), concurrencyFix, perRunOnPushFix), key.Line
 	default:
 		return nil, nil
 	}
