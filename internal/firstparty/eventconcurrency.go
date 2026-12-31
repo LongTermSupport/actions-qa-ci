@@ -26,7 +26,7 @@ var (
 	oneEvent = regexp.MustCompile(`github\.event_name=='(push|pull_request)'`)
 	// differsByEvent are the contexts that do not hold the same value in a push run and in a pull
 	// request run of one branch.
-	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|event\.(pull_request|number|ref))\b`)
+	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|sha|run_id|run_number|event\.(pull_request|number|ref|after|head_commit))\b`)
 )
 
 const eventConcurrencyFix = "key the group on github.head_ref || github.ref_name, which is the branch's name in both, for example group: \"${{ github.workflow }}-${{ github.head_ref || github.ref_name }}\""

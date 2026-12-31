@@ -11,6 +11,9 @@
   Such a repository can newly fail. A `github.event_name` comparison is read either way round.
 - `actionsqaci.scheduleBudget` counts a single cron value with a step, `0/1` included, from that
   value to the end of the field. Such a repository can newly fail.
+- `actionsqaci.eventConcurrencyKey` reports a group built from `github.sha`, `run_id`,
+  `run_number` or the pushed commit where `push` does not start on `main`: it differs between the
+  push and the pull request of one branch. Such a repository can newly fail.
 
 ## 0.7.7 — 2026-12-30
 

@@ -10,7 +10,8 @@ The group is matched as text with its whitespace removed, not evaluated (`dbf.js
 `event-concurrency-group-not-evaluated`). Once `github.head_ref || github.ref_name` and
 `github.event.pull_request.head.ref || github.ref_name` are set aside, a group that still uses
 `github.ref`, `github.ref_name`, `github.head_ref`, `github.base_ref`, `github.event_name`,
-`github.event.pull_request`, `github.event.number` or `github.event.ref` is reported, at the
+`github.event.pull_request`, `github.event.number`, `github.event.ref`, `github.sha`,
+`github.run_id`, `github.run_number`, `github.event.after` or `github.event.head_commit` is reported, at the
 workflow's `concurrency` or a job's. A job whose `if` names `push` or `pull_request` alone, with
 no `||` and no negation, is not judged. Where a push can start on `main`, a group built from a per-run value is
 left to `actionsqaci.pushConcurrency`.
