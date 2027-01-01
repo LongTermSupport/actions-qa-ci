@@ -89,6 +89,30 @@ func TestACompositeActionWhoseStepsCannotBeReadIsAFinding(t *testing.T) {
 	}
 }
 
+// A null tag on a collection does not make it nothing: what it holds is still read.
+func TestANullTagOnACollectionHidesNothingInIt(t *testing.T) {
+	const head = "name: a\ndescription: d\n"
+	const steps = "\n    - run: rm -rf \"$DIR/\"*\n      shell: bash\n"
+	const body = "\n  using: composite\n  steps:" + steps
+	for name, c := range map[string]struct{ text, want string }{
+		"runs":                     {head + "runs: !!null" + body, "actionsqaci.shellcheck.SC2115"},
+		"runs through an alias":    {head + "x-runs: &r !!null" + body + "runs: *r\n", "actionsqaci.shellcheck.SC2115"},
+		"steps that are a list":    {head + "runs:\n  using: composite\n  steps: !!null" + steps, "actionsqaci.shellcheck.SC2115"},
+		"steps that are a mapping": {head + "runs:\n  using: composite\n  steps: !!null {}\n", "actionsqaci.actionlint.syntax-check"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": c.text})
+
+			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+			if got.code != cli.ExitFindings || !strings.Contains(got.stdout, c.want) {
+				t.Errorf("exit = %d, want %d with %s; stdout %q, stderr %q", got.code, cli.ExitFindings, c.want, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
 // One step that cannot be read does not leave the others unchecked.
 func TestTheStepsBesideAnUnreadableOneAreStillChecked(t *testing.T) {
 	t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
