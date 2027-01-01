@@ -192,6 +192,41 @@ func TestAnEventConditionThatIsNoFullRunTriggerIsNotAFinding(t *testing.T) {
 	}
 }
 
+// ownScope is a pull request workflow whose filter leaves documentation out, so that
+// docsOnlyPush never looks at its gate.
+const ownScope = "on:\n  pull_request:\n    paths-ignore: ['**.md', 'docs/**']\njobs:\n"
+
+// ownGate is a job that measures the change itself, for its own steps to read.
+func ownGate(id string) string {
+	return "  " + id + ":\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: actions-qa scope --event pull_request >> \"$GITHUB_OUTPUT\"\n"
+}
+
+// A scope step whose answer nothing reads is no gate: every change runs the full suite.
+func TestAScopeStepWhoseAnswerNothingReadsIsAFinding(t *testing.T) {
+	cases := map[string]string{
+		"an output nothing reads": ownGate("test") + "      - run: make test\n",
+		"a step with no id":       "  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: actions-qa scope --event pull_request\n      - run: make test\n",
+	}
+	for name, job := range cases {
+		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + job})
+		if len(got) != 1 || got[0].Line != 5 || !strings.Contains(got[0].Message, "nothing reads") {
+			t.Errorf("%s: findings %v, want one at the job (line 5)", name, got)
+		}
+	}
+}
+
+// A job that measures the change itself and chooses its work by the answer reads the scope.
+func TestAScopeStepInEachJobWhoseAnswerTheJobReadsIsAccepted(t *testing.T) {
+	byEnv := ownGate("test") + "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: make test SCOPE=\"$SCOPE\"\n"
+	byIf := ownGate("build") + "      - if: steps.gate.outputs.scope == 'full'\n        run: make all\n"
+
+	got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + byEnv + byIf})
+
+	if len(got) != 0 {
+		t.Errorf("findings %v, want none", got)
+	}
+}
+
 // GitHub reads a context name without regard to case, and takes a property written as an index.
 func TestAnEventConditionIsReadInAnySpelling(t *testing.T) {
 	cases := map[string]int{
