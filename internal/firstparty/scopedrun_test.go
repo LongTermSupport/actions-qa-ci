@@ -227,6 +227,61 @@ func TestAScopeStepInEachJobWhoseAnswerTheJobReadsIsAccepted(t *testing.T) {
 	}
 }
 
+// gate is a job that carries its scope step's answer in a job output.
+func gate(id string) string {
+	return ownGate(id) + "    outputs:\n      scope: ${{ steps.gate.outputs.scope }}\n"
+}
+
+// work is a job that needs a gate and runs the script, given the gate's answer.
+func work(id, needed, script string) string {
+	return "  " + id + ":\n    needs: " + needed + "\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          SCOPE: ${{ needs." + needed + ".outputs.scope }}\n        run: " + script + "\n"
+}
+
+const (
+	readsOwn  = "      - if: steps.gate.outputs.scope == 'full'\n        run: make all\n"
+	readsNone = "      - run: make test\n"
+)
+
+// Each call of actions-qa scope is judged by itself: one whose answer is read excuses no other.
+func TestOneReadScopeAnswerExcusesNoOtherCall(t *testing.T) {
+	cases := map[string]struct{ jobs, unread string }{
+		"one job reads its own, another does not": {ownGate("a") + readsOwn + ownGate("b") + readsNone, "job b "},
+		"a read job output beside an unread call": {gate("scope") + work("test", "scope", "make test \"$SCOPE\"") + ownGate("b") + readsNone, "job b "},
+		"an unread job output beside an own read": {ownGate("a") + readsOwn + gate("scope"), "job scope "},
+		"two job outputs, one of them never read": {gate("one") + gate("two") + work("test", "one", "make test \"$SCOPE\""), "job two "},
+	}
+	for name, c := range cases {
+		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.jobs})
+		if len(got) != 1 || !strings.Contains(got[0].Message, c.unread) {
+			t.Errorf("%s: findings %v, want one, for %s", name, got, c.unread)
+		}
+	}
+}
+
+func TestAScopeAnswerIsFollowedHoweverItIsPassedOn(t *testing.T) {
+	const again = "      - id: again\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo \"scope=$SCOPE\" >> \"$GITHUB_OUTPUT\"\n"
+	cases := map[string]string{
+		"an own read beside an unread job output": gate("a") + readsOwn,
+		"written again by a later step":           ownGate("scope") + again + "    outputs:\n      scope: ${{ steps.again.outputs.scope }}\n" + work("test", "scope", "make test \"$SCOPE\""),
+		"an own output written as an index":       ownGate("a") + "      - if: steps.gate.outputs['scope'] == 'full'\n        run: make all\n",
+		"a job output written from an index":      ownGate("scope") + "    outputs:\n      scope: ${{ steps.gate.outputs['scope'] }}\n" + work("test", "scope", "make test \"$SCOPE\""),
+	}
+	for name, jobs := range cases {
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + jobs}); len(got) != 0 {
+			t.Errorf("%s: findings %v, want none", name, got)
+		}
+	}
+}
+
+// Skipping documentation alone chooses nothing, and the finding says which is missing.
+func TestAnOwnStepThatOnlySkipsDocumentationIsAFinding(t *testing.T) {
+	job := ownGate("a") + "      - if: steps.gate.outputs.scope != 'docs'\n        run: make test\n"
+	got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + job})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "skipping documentation") {
+		t.Errorf("findings %v, want one naming the skip of documentation as no choice", got)
+	}
+}
+
 // GitHub reads a context name without regard to case, and takes a property written as an index.
 func TestAnEventConditionIsReadInAnySpelling(t *testing.T) {
 	cases := map[string]int{
