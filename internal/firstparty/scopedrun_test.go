@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
@@ -189,6 +191,134 @@ func TestAnEventConditionThatIsNoFullRunTriggerIsNotAFinding(t *testing.T) {
 		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text}); len(got) != 1 {
 			t.Errorf("%s: %v, want one finding: it names a full-run trigger", condition, got)
 		}
+	}
+}
+
+// ownScope is a pull request workflow whose filter leaves documentation out, so that
+// docsOnlyPush never looks at its gate.
+const ownScope = "on:\n  pull_request:\n    paths-ignore: ['**.md', 'docs/**']\njobs:\n"
+
+// ownGate is a job that measures the change itself, for its own steps to read.
+func ownGate(id string) string {
+	return "  " + id + ":\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: actions-qa scope --event pull_request >> \"$GITHUB_OUTPUT\"\n"
+}
+
+// A scope step whose answer nothing reads is no gate: every change runs the full suite.
+func TestAScopeStepWhoseAnswerNothingReadsIsAFinding(t *testing.T) {
+	cases := map[string]string{
+		"an output nothing reads": ownGate("test") + "      - run: make test\n",
+		"a step with no id":       "  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: actions-qa scope --event pull_request\n      - run: make test\n",
+	}
+	for name, job := range cases {
+		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + job})
+		if len(got) != 1 || got[0].Line != 5 || !strings.Contains(got[0].Message, "nothing reads") {
+			t.Errorf("%s: findings %v, want one at the job (line 5)", name, got)
+		}
+	}
+}
+
+// A job that measures the change itself and chooses its work by the answer reads the scope.
+func TestAScopeStepInEachJobWhoseAnswerTheJobReadsIsAccepted(t *testing.T) {
+	byEnv := ownGate("test") + "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: make test SCOPE=\"$SCOPE\"\n"
+	byIf := ownGate("build") + "      - if: steps.gate.outputs.scope == 'full'\n        run: make all\n"
+
+	got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + byEnv + byIf})
+
+	if len(got) != 0 {
+		t.Errorf("findings %v, want none", got)
+	}
+}
+
+// carried is the job output that holds the answer of a job's scope step, written after its steps.
+const carried = "    outputs:\n      scope: ${{ steps.gate.outputs.scope }}\n"
+
+// gate is a job that carries its scope step's answer in a job output.
+func gate(id string) string {
+	return ownGate(id) + carried
+}
+
+// work is a job that needs a gate and runs the script, given the gate's answer.
+func work(id, needed, script string) string {
+	return "  " + id + ":\n    needs: " + needed + "\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          SCOPE: ${{ needs." + needed + ".outputs.scope }}\n        run: " + script + "\n"
+}
+
+const (
+	readsOwn  = "      - if: steps.gate.outputs.scope == 'full'\n        run: make all\n"
+	readsNone = "      - run: make test\n"
+)
+
+// Each call of actions-qa scope is judged by itself: one whose answer is read excuses no other.
+func TestOneReadScopeAnswerExcusesNoOtherCall(t *testing.T) {
+	cases := map[string]struct{ jobs, unread string }{
+		"one job reads its own, another does not": {ownGate("a") + readsOwn + ownGate("b") + readsNone, "job b "},
+		"a read job output beside an unread call": {gate("scope") + work("test", "scope", "make test \"$SCOPE\"") + ownGate("b") + readsNone, "job b "},
+		"an unread job output beside an own read": {ownGate("a") + readsOwn + gate("scope"), "job scope "},
+		"two job outputs, one of them never read": {gate("one") + gate("two") + work("test", "one", "make test \"$SCOPE\""), "job two "},
+	}
+	for name, c := range cases {
+		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.jobs})
+		if len(got) != 1 || !strings.Contains(got[0].Message, c.unread) {
+			t.Errorf("%s: findings %v, want one, for %s", name, got, c.unread)
+		}
+	}
+}
+
+func TestAScopeAnswerIsFollowedHoweverItIsPassedOn(t *testing.T) {
+	const again = "      - id: again\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo \"scope=$SCOPE\" >> \"$GITHUB_OUTPUT\"\n"
+	cases := map[string]string{
+		"an own read beside an unread job output": ownGate("a") + readsOwn + carried,
+		"written again by a later step":           ownGate("scope") + again + "    outputs:\n      scope: ${{ steps.again.outputs.scope }}\n" + work("test", "scope", "make test \"$SCOPE\""),
+		"an own output written as an index":       ownGate("a") + "      - if: steps.gate.outputs['scope'] == 'full'\n        run: make all\n",
+		"a job output written from an index":      ownGate("scope") + "    outputs:\n      scope: ${{ steps.gate.outputs['scope'] }}\n" + work("test", "scope", "make test \"$SCOPE\""),
+	}
+	for name, jobs := range cases {
+		parses(t, name, ownScope+jobs)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + jobs}); len(got) != 0 {
+			t.Errorf("%s: findings %v, want none", name, got)
+		}
+	}
+}
+
+// parses fails the test on a fixture that is not YAML: the rule reads nothing from one, so a row
+// that expects no finding would prove nothing.
+func parses(t *testing.T, name, text string) {
+	t.Helper()
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &document); err != nil {
+		t.Fatalf("%s: the fixture is not YAML: %v", name, err)
+	}
+}
+
+// Where other jobs need a gate that carries its answer, its own step reading the answer does not
+// speak for them: one of them has to choose its work by it.
+func TestAGateReadOnlyByItselfDoesNotExcuseTheJobsThatNeedIt(t *testing.T) {
+	const head = "  test:\n    needs: scope\n"
+	const runs = "    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+	const skips = "    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n"
+	const script = "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: make report SCOPE=\"$SCOPE\"\n"
+	cases := map[string]struct{ own, other string }{
+		"a job that skips documentation":       {readsOwn, head + skips + runs},
+		"beside a script that uses the scope":  {script, head + skips + runs},
+		"steps that skip documentation":        {readsOwn, head + runs + "        if: needs.scope.outputs.scope != 'docs'\n"},
+		"a job that only needs it":             {readsOwn, head + runs},
+		"a job that skips by an index reading": {readsOwn, head + "    if: needs.scope.outputs['scope'] != 'docs'\n" + runs},
+	}
+	for name, c := range cases {
+		text := ownScope + ownGate("scope") + c.own + carried + c.other
+		parses(t, name, text)
+		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text})
+		if len(got) != 1 || !strings.Contains(got[0].Message, "job scope ") {
+			t.Errorf("%s: findings %v, want one, for job scope", name, got)
+		}
+	}
+}
+
+// Skipping documentation alone chooses nothing, and the finding says which is missing.
+func TestAnOwnStepThatOnlySkipsDocumentationIsAFinding(t *testing.T) {
+	job := ownGate("a") + "      - if: steps.gate.outputs.scope != 'docs'\n        run: make test\n"
+	got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + job})
+	if len(got) != 1 || !strings.Contains(got[0].Message, "skipping documentation") {
+		t.Errorf("findings %v, want one naming the skip of documentation as no choice", got)
 	}
 }
 
