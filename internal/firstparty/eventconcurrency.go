@@ -30,7 +30,7 @@ var (
 	onDefault = regexp.MustCompile(`^github\.ref(_name)?==(github\.event\.repository\.default_branch|'(refs/heads/)?(main|master)'|format\('refs/heads/\{0\}',github\.event\.repository\.default_branch\))$`)
 )
 
-const skippedPushFix = "list only the default branch under push: branches, so that a branch with a pull request is checked by its pull_request run alone"
+const skippedPushFix = "list only the default branch under push: branches, so that a branch with a pull request is checked by its pull_request run alone (only main and master are taken to be the default branch: with another, record an exception)"
 
 const eventConcurrencyFix = "key the group on github.head_ref || github.ref_name, which is the branch's name in both, for example group: \"${{ github.workflow }}-${{ github.head_ref || github.ref_name }}\""
 
@@ -80,7 +80,7 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 		differs := differsByEvent.FindString(rest)
 		var message string
 		switch {
-		case differs == "" && skips:
+		case differs == "" && skips && (owner == top || runsBothWays(owner)):
 			message = "a job of this workflow skips a push off the default branch, and a push and a pull request of one branch share this concurrency group, so the run that skips can cancel or displace the run that does the check; " + skippedPushFix
 		case differs != "" && canCancel(concurrency):
 			fix := eventConcurrencyFix
@@ -133,19 +133,40 @@ func skipsPushOffDefault(top *yaml.Node) bool {
 		return false
 	}
 	for i := 1; i < len(jobs.Content); i += 2 {
-		_, condition := entry(resolve(jobs.Content[i]), "if")
-		if condition == nil {
-			continue
-		}
-		written := asRead(strings.Join(strings.Fields(condition.Value), ""))
-		written = strings.TrimSuffix(strings.TrimPrefix(written, "${{"), "}}")
-		arms := splitOutside(written, "||")
-		if slices.ContainsFunc(arms, notAPush.MatchString) && slices.ContainsFunc(arms, onDefault.MatchString) {
+		if skipsSuchAPush(resolve(jobs.Content[i])) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// skipsSuchAPush says it of one job.
+func skipsSuchAPush(job *yaml.Node) bool {
+	arms := conditionArms(job)
+
+	return slices.ContainsFunc(arms, notAPush.MatchString) && slices.ContainsFunc(arms, onDefault.MatchString)
+}
+
+// runsBothWays says whether a job can run both for a pull request and for a push off the default
+// branch, as far as its own condition shows: one that skips such a push cannot, nor can one that
+// requires the default branch, which a pull request's ref never is.
+func runsBothWays(job *yaml.Node) bool {
+	arms := conditionArms(job)
+	defaultOnly := len(arms) == 1 && slices.ContainsFunc(splitOutside(arms[0], "&&"), onDefault.MatchString)
+
+	return !defaultOnly && !skipsSuchAPush(job)
+}
+
+// conditionArms are the arms of the || of a job's if:, as text with whitespace removed.
+func conditionArms(job *yaml.Node) []string {
+	_, condition := entry(job, "if")
+	if condition == nil {
+		return nil
+	}
+	written := asRead(strings.Join(strings.Fields(condition.Value), ""))
+
+	return splitOutside(strings.TrimSuffix(strings.TrimPrefix(written, "${{"), "}}"), "||")
 }
 
 // canCancel says whether a concurrency can cancel a run in progress: cancel-in-progress is there

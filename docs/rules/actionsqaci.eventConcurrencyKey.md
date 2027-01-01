@@ -28,6 +28,14 @@ groups that can cancel. A job skips such a push when its `if:` has, as two arms 
 compared with `==` to the default branch (`github.event.repository.default_branch`, `main` or
 `master`). The one fix is to list only the default branch under `push: branches`.
 
+The workflow's group is judged, and a job's where the job can run both for a pull request and for a
+push off the default branch: not a job that skips such a push, nor one whose `if:` requires the
+default branch.
+
+Only `main` and `master` are taken to be the default branch. A repository with another one lists it
+correctly and is still reported: it takes an exception for this identifier and the workflow's
+path.
+
 A push trigger counts when it can start for a branch other than `main` or `master`: a `branches` filter that
 names another, a `branches-ignore`, or neither with no tag filter. A push to `main` alone never
 shares a branch with a pull request.

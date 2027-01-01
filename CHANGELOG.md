@@ -9,6 +9,8 @@
   finding, whatever `cancel-in-progress` says: the run that skips can cancel or displace the one
   that does the check. The fix is to list only the default branch under `push: branches`, which is
   also what the rule now says, in place of one shared group, where such a workflow keys them apart.
+  Only `main` and `master` are taken to be the default branch: a repository with another needs an
+  exception for the workflow.
 
 ## 0.8.2 — 2027-01-01
 
