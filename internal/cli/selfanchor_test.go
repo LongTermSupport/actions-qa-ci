@@ -70,7 +70,11 @@ func TestAnAnchorThatContainsItselfEndsInItsVerdictOrItsError(t *testing.T) {
 				}
 			}
 			if exit.ExitCode() != c.code || !strings.Contains(said, c.want) {
-				t.Errorf("exit %d, want %d with %q; stdout %.1500q, stderr %.900q", exit.ExitCode(), c.code, c.want, stdout.String(), stderr.String())
+				var heads []string
+				for _, line := range strings.Split(stdout.String(), "\n") {
+					heads = append(heads, line[:min(len(line), 110)])
+				}
+				t.Errorf("exit %d, want %d with %q; stdout %q, stderr %.900q", exit.ExitCode(), c.code, c.want, heads, stderr.String())
 			}
 		})
 	}
