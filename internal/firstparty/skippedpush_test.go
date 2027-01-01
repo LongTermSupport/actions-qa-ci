@@ -79,6 +79,9 @@ func TestEventConcurrencyKeyWhereAPushOffTheDefaultBranchIsSkipped(t *testing.T)
 		// A context the two runs do not share keeps the groups apart.
 		"the workflow's ref":  {both + group("qa-${{ github.workflow_ref }}", "false") + gated, 0},
 		"the event's action":  {both + group("qa-${{ github.event.action || github.ref_name }}", "false") + gated, 0},
+		"the workflow's sha":  {both + group("qa-${{ github.workflow_sha }}", "false") + gated, 0},
+		"the compare link":    {both + group("qa-${{ github.event.compare || github.ref_name }}", "false") + gated, 0},
+		"who pushed":          {both + group("qa-${{ github.event.pusher.name || github.ref_name }}", "false") + gated, 0},
 		"the commit before":   {both + group("qa-${{ github.event.before }}", "false") + gated, 1},
 		"the workflow's name": {both + group("qa-${{ github.workflow }}", "false") + gated, 1},
 
