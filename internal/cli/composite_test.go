@@ -58,24 +58,70 @@ func TestAnActionWithNoShellToCheckIsNamedAsNotAnalysed(t *testing.T) {
 	}
 }
 
-// Steps that cannot be read are not steps with nothing in them.
-func TestACompositeActionWhoseStepsCannotBeReadIsNoCleanRun(t *testing.T) {
+// Steps that cannot be read are the project's mistake: a finding where it is, never a clean run
+// and never a failure of the toolchain.
+func TestACompositeActionWhoseStepsCannotBeReadIsAFinding(t *testing.T) {
 	const head = "name: a\ndescription: d\nruns:\n  using: composite\n"
-	for name, text := range map[string]string{
-		"steps that are a mapping": head + "  steps:\n    run: echo hi\n",
-		"a step that is a string":  head + "  steps:\n    - echo hi\n",
-		"a script that is a list":  head + "  steps:\n    - run: [echo, hi]\n      shell: bash\n",
+	for name, c := range map[string]struct{ text, at string }{
+		"runs that is text":        {"name: a\ndescription: d\nruns: composite\n", "action.yml:3:"},
+		"steps that are a mapping": {head + "  steps:\n    run: echo hi\n", "action.yml:6:"},
+		"a step that is a string":  {head + "  steps:\n    - echo hi\n", "action.yml:6:"},
+		"a step that is empty":     {head + "  steps:\n    -\n", "action.yml:6:"},
+		"a step that is a list":    {head + "  steps:\n    - [echo]\n", "action.yml:6:"},
+		"a script that is a list":  {head + "  steps:\n    - run: [echo, hi]\n      shell: bash\n", "action.yml:6:"},
+		"a shell that is a list":   {head + "  steps:\n    - run: echo hi\n      shell: [bash]\n", "action.yml:7:"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
-			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": text})
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": c.text})
+
+			for _, args := range [][]string{
+				{"check", "-t", "shellcheck", "--format", "agent"},
+				{"rule", "--format", "agent", "actionsqaci.actionlint.syntax-check", "action.yml"},
+			} {
+				got := runWith(t, realEnv(t, nil), args...)
+
+				if got.code != cli.ExitFindings || !strings.Contains(got.stdout, c.at) || !strings.Contains(got.stdout, "actionsqaci.actionlint.syntax-check") {
+					t.Errorf("%s: exit = %d, want %d with a finding at %s; stdout %q, stderr %q", args[0], got.code, cli.ExitFindings, c.at, got.stdout, got.stderr)
+				}
+			}
+		})
+	}
+}
+
+// A null tag on a collection does not make it nothing: what it holds is still read.
+func TestANullTagOnACollectionHidesNothingInIt(t *testing.T) {
+	const head = "name: a\ndescription: d\n"
+	const steps = "\n    - run: rm -rf \"$DIR/\"*\n      shell: bash\n"
+	const body = "\n  using: composite\n  steps:" + steps
+	for name, c := range map[string]struct{ text, want string }{
+		"runs":                     {head + "runs: !!null" + body, "actionsqaci.shellcheck.SC2115"},
+		"runs through an alias":    {head + "x-runs: &r !!null" + body + "runs: *r\n", "actionsqaci.shellcheck.SC2115"},
+		"steps that are a list":    {head + "runs:\n  using: composite\n  steps: !!null" + steps, "actionsqaci.shellcheck.SC2115"},
+		"steps that are a mapping": {head + "runs:\n  using: composite\n  steps: !!null {}\n", "actionsqaci.actionlint.syntax-check"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": c.text})
 
 			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
 
-			if got.code != cli.ExitToolchainFault || !strings.Contains(got.stderr, "action.yml") {
-				t.Errorf("exit = %d, want %d; stdout %q, stderr %q", got.code, cli.ExitToolchainFault, got.stdout, got.stderr)
+			if got.code != cli.ExitFindings || !strings.Contains(got.stdout, c.want) {
+				t.Errorf("exit = %d, want %d with %s; stdout %q, stderr %q", got.code, cli.ExitFindings, c.want, got.stdout, got.stderr)
 			}
 		})
+	}
+}
+
+// One step that cannot be read does not leave the others unchecked.
+func TestTheStepsBesideAnUnreadableOneAreStillChecked(t *testing.T) {
+	t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+	repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": compositeAction + "    - echo hi\n"})
+
+	got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+	if got.code != cli.ExitFindings || !strings.Contains(got.stdout, "actionsqaci.shellcheck.SC2115") || !strings.Contains(got.stdout, "actionsqaci.actionlint.syntax-check") {
+		t.Errorf("exit = %d, want both findings; stdout %q, stderr %q", got.code, got.stdout, got.stderr)
 	}
 }
 
