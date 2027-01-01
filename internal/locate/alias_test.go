@@ -126,6 +126,22 @@ func TestAnAliasInsideARepeatedNodeCarriesItsLinesFurther(t *testing.T) {
 	})
 }
 
+// A repeated node that the next key follows on its last line still holds that line.
+func TestARepeatedFlowNodeHoldsItsLastLine(t *testing.T) {
+	const flow = `jobs:
+  one:
+    env: {A: &both [first,
+      second], B: c}
+  two:
+    env: {A: *both}
+`
+	checkPlaces(t, flow, []place{
+		{3, "one", "", false},
+		{4, "one", "", false},
+		{6, "two", "", true},
+	})
+}
+
 func TestAnAnchorOutsideTheJobsPlacesTheirOwnLinesAll(t *testing.T) {
 	const outside = `env:
   WHERE: &pool linux
