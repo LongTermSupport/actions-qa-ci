@@ -89,12 +89,12 @@ func TestFindDoesNotNameAJobOrStepWhoseNameIsNotText(t *testing.T) {
 	}
 }
 
-func TestFindPlacesNothingInAWorkflowThatUsesAnAlias(t *testing.T) {
+func TestFindPlacesNothingOnALineThatAnAliasRepeats(t *testing.T) {
 	data := "x-steps: &steps\n  - run: echo\njobs:\n  a:\n    steps: *steps\n  b:\n    steps:\n      - run: echo b\n"
 
-	got := locate.Find([]byte(data), 8)
+	repeated, own := locate.Find([]byte(data), 2), locate.Find([]byte(data), 8)
 
-	if got != (locate.Location{}) {
-		t.Errorf("%+v; where an alias may carry lines from elsewhere, a line cannot be placed", got)
+	if repeated != (locate.Location{}) || own.Job != "b" {
+		t.Errorf("repeated line %+v, own line %+v; only the repeated one cannot be placed", repeated, own)
 	}
 }

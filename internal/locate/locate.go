@@ -2,13 +2,14 @@
 // an exception in the project record can name a place by the job and step a person sees rather
 // than by a line number that drifts on every edit.
 //
-// It places a line only when it can do so without guessing. A workflow with an alias, jobs that
-// share a line, or steps that share a line cannot be told apart by line, and then the part it
-// cannot tell is left unplaced: an exception that names it matches nothing, and the finding
-// stays reported.
+// It places a line only when it can do so without guessing. Jobs that share a line, steps that
+// share a line, and a line inside a node that an alias repeats somewhere else cannot be told
+// apart by line, and then the part it cannot tell is left unplaced: an exception that names it
+// matches nothing, and the finding stays reported.
 package locate
 
 import (
+	"slices"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
@@ -26,7 +27,8 @@ type Location struct {
 // Workflow is a workflow file read for the extent of each of its jobs and steps. The zero
 // value places nothing.
 type Workflow struct {
-	jobs []job
+	jobs    []job
+	repeats []repeat
 }
 
 type job struct {
@@ -49,7 +51,7 @@ func Find(data []byte, line int) Location {
 // place without guessing, gives a Workflow that places nothing.
 func Parse(data []byte) *Workflow {
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil || len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode || hasAlias(&root) {
+	if err := yaml.Unmarshal(data, &root); err != nil || len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
 		return &Workflow{}
 	}
 
@@ -62,7 +64,7 @@ func Parse(data []byte) *Workflow {
 	jobs := top.Content[index+1]
 	jobsLimit := nextLine(top, index, last+1)
 
-	workflow := &Workflow{}
+	workflow := &Workflow{repeats: repeats(top, last+1)}
 	seen := map[int]bool{}
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
 		key, body := jobs.Content[i], jobs.Content[i+1]
@@ -72,7 +74,10 @@ func Parse(data []byte) *Workflow {
 		seen[key.Line] = true
 
 		parsed := job{id: text(key), start: key.Line, end: nextLine(jobs, i, jobsLimit) - 1}
-		if body.Kind == yaml.MappingNode {
+		// A job written as an alias has its name, and no lines of steps of its own.
+		if body.Kind == yaml.AliasNode {
+			parsed.name = text(value(followed(body), "name"))
+		} else if body.Kind == yaml.MappingNode {
 			parsed.name = text(value(body, "name"))
 			parsed.steps = steps(body, parsed.end+1)
 		}
@@ -104,7 +109,7 @@ func steps(body *yaml.Node, jobLimit int) []step {
 			end = list.Content[i+1].Line - 1
 		}
 		current := step{start: item.Line, end: end}
-		if item.Kind == yaml.MappingNode {
+		if item := followed(item); item.Kind == yaml.MappingNode {
 			current.id = text(value(item, "id"))
 			current.name = text(value(item, "name"))
 		}
@@ -123,7 +128,7 @@ func (w *Workflow) Find(line int) Location {
 	}
 
 	found := Location{Job: j.id, JobName: j.name}
-	if s, ok := j.stepAt(line); ok {
+	if s, ok := w.stepAt(j, line); ok {
 		found.Step, found.StepName = s.id, s.name
 	}
 
@@ -144,7 +149,7 @@ func (w *Workflow) Within(line int, jobWanted, stepWanted string) bool {
 		return true
 	}
 
-	s, ok := j.stepAt(line)
+	s, ok := w.stepAt(j, line)
 
 	return ok && named(stepWanted, s.id, s.name, j.stepLabels())
 }
@@ -152,21 +157,116 @@ func (w *Workflow) Within(line int, jobWanted, stepWanted string) bool {
 func (w *Workflow) jobAt(line int) (job, bool) {
 	for _, j := range w.jobs {
 		if line >= j.start && line <= j.end {
-			return j, true
+			return j, !w.repeatedOutside(line, j.start, j.end)
 		}
 	}
 
 	return job{}, false
 }
 
-func (j job) stepAt(line int) (step, bool) {
+func (w *Workflow) stepAt(j job, line int) (step, bool) {
 	for _, s := range j.steps {
 		if line >= s.start && line <= s.end {
-			return s, true
+			return s, !w.repeatedOutside(line, s.start, s.end)
 		}
 	}
 
 	return step{}, false
+}
+
+// repeatedOutside says whether the line is in a node that an alias repeats at a line outside
+// start to end: what is found there may be about that other place.
+func (w *Workflow) repeatedOutside(line, start, end int) bool {
+	return slices.ContainsFunc(w.repeats, func(r repeat) bool {
+		return line >= r.start && line <= r.end && slices.ContainsFunc(r.at, func(at int) bool { return at < start || at > end })
+	})
+}
+
+// repeat is the lines of an anchored node that aliases repeat, and the lines it is repeated at.
+type repeat struct {
+	start, end int
+	at         []int
+}
+
+// repeats reads every anchored node under top, which ends before limit, that an alias repeats.
+// An alias inside another repeated node is repeated wherever that node is.
+func repeats(top *yaml.Node, limit int) []repeat {
+	type alias struct {
+		line   int
+		inside []*yaml.Node
+	}
+	var anchored []*yaml.Node
+	spans := map[*yaml.Node]repeat{}
+	aliases := map[*yaml.Node][]alias{}
+
+	var walk func(node *yaml.Node, limit int, inside []*yaml.Node)
+	walk = func(node *yaml.Node, limit int, inside []*yaml.Node) {
+		if node.Kind == yaml.AliasNode {
+			aliases[node.Alias] = append(aliases[node.Alias], alias{node.Line, inside})
+
+			return
+		}
+		if node.Anchor != "" {
+			// A block collection's anchor may sit on the line of its key, which is not repeated.
+			start := node.Line
+			if node.Style&yaml.FlowStyle == 0 && len(node.Content) > 0 {
+				start = node.Content[0].Line
+			}
+			anchored = append(anchored, node)
+			spans[node] = repeat{start: start, end: max(start, limit-1)}
+			inside = append(slices.Clone(inside), node)
+		}
+		// A mapping is read in pairs: a key and its value both end where the next key begins.
+		width := 1
+		if node.Kind == yaml.MappingNode {
+			width = 2
+		}
+		for i, child := range node.Content {
+			end := limit
+			if next := i - i%width + width; next < len(node.Content) {
+				end = node.Content[next].Line
+			}
+			if width == 2 && i%2 == 0 {
+				end = child.Line + 1
+			}
+			walk(child, end, inside)
+		}
+	}
+	walk(top, limit, nil)
+
+	var found []repeat
+	for _, node := range anchored {
+		span := spans[node]
+		seen := map[*yaml.Node]bool{}
+		var at func(target *yaml.Node)
+		at = func(target *yaml.Node) {
+			if seen[target] {
+				return
+			}
+			seen[target] = true
+			for _, a := range aliases[target] {
+				span.at = append(span.at, a.line)
+				for _, outer := range a.inside {
+					at(outer)
+				}
+			}
+		}
+		at(node)
+		if len(span.at) > 0 {
+			found = append(found, span)
+		}
+	}
+
+	return found
+}
+
+// followed is the node an alias stands for, and any other node itself.
+func followed(node *yaml.Node) *yaml.Node {
+	if node != nil && node.Kind == yaml.AliasNode && node.Alias != nil {
+		return node.Alias
+	}
+
+	return node
 }
 
 // label is the id and name of a job or step, for deciding what a locator names.
@@ -252,25 +352,12 @@ func value(mapping *yaml.Node, key string) *yaml.Node {
 
 // text is a scalar's text, and empty for anything else.
 func text(node *yaml.Node) string {
+	node = followed(node)
 	if node == nil || node.Kind != yaml.ScalarNode {
 		return ""
 	}
 
 	return node.Value
-}
-
-// hasAlias says whether an alias appears anywhere in the document.
-func hasAlias(node *yaml.Node) bool {
-	if node.Kind == yaml.AliasNode {
-		return true
-	}
-	for _, child := range node.Content {
-		if hasAlias(child) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // lineCount is the number of the last line of the file, counted the way the YAML reader counts
