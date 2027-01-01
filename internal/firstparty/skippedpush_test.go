@@ -22,6 +22,9 @@ func TestEventConcurrencyKeyWhereAPushOffTheDefaultBranchIsSkipped(t *testing.T)
 	}
 	const toDefault = "${{ github.event_name != 'push' || github.ref_name == github.event.repository.default_branch }}"
 	gated := job(toDefault)
+	other := func(condition, concurrency string) string {
+		return "  other:\n    if: " + condition + "\n    concurrency: " + concurrency + "\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	}
 
 	cases := map[string]struct {
 		text     string
@@ -42,6 +45,16 @@ func TestEventConcurrencyKeyWhereAPushOffTheDefaultBranchIsSkipped(t *testing.T)
 		"a job for the default branch":   {both + shared + job("github.ref == 'refs/heads/main'"), 0},
 		"a job for pushes to it":         {both + shared + job("github.event_name == 'push' && github.ref == 'refs/heads/main'"), 0},
 		"any branch or a pull request":   {both + shared + job("github.event_name != 'push' || github.ref_name != 'wip'"), 0},
+
+		// A job's group is judged only where the job can run for both a pull request and a push
+		// off the default branch.
+		"a job for both beside the gate":      {both + gated + other("github.actor != 'x'", "production"), 1},
+		"a default-branch job's group":        {both + gated + other("github.ref == 'refs/heads/main'", "production"), 0},
+		"a default-branch job, narrowed more": {both + gated + other("github.ref_name == 'main' && github.actor != 'x'", "production"), 0},
+		"the guarded job's own group":         {both + gated + "    concurrency: production\n", 0},
+
+		// Only main and master are taken to be the default branch.
+		"another default branch": {"on:\n  push:\n    branches: [develop]\n  pull_request:\n" + shared + gated, 1},
 	}
 
 	for name, c := range cases {
@@ -55,6 +68,9 @@ func TestEventConcurrencyKeyWhereAPushOffTheDefaultBranchIsSkipped(t *testing.T)
 			continue
 		}
 		message := got[0].Message
+		if !strings.Contains(message, "only main and master are taken to be the default branch") {
+			t.Errorf("%s: finding %+v does not say which branches are taken as default", name, got[0])
+		}
 		if got[0].ID != firstparty.EventConcurrencyKey || !strings.Contains(message, "list only the default branch under push: branches") || strings.Contains(message, "github.head_ref || github.ref_name, which") {
 			t.Errorf("%s: finding %+v does not give the one fix", name, got[0])
 		}
