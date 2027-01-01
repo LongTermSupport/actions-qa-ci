@@ -289,16 +289,22 @@ func parses(t *testing.T, name, text string) {
 	}
 }
 
-// Where other jobs are scoped by a gate, its own step reading the answer does not speak for them:
-// one of them has to choose its work by it.
-func TestAGateReadOnlyByItselfDoesNotExcuseTheJobsItScopes(t *testing.T) {
-	skipsOnly := "  test:\n    needs: scope\n    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
-	own := map[string]string{
-		"a step that runs on a full scope": readsOwn,
-		"a script that uses the scope":     "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: make report SCOPE=\"$SCOPE\"\n",
+// Where other jobs need a gate that carries its answer, its own step reading the answer does not
+// speak for them: one of them has to choose its work by it.
+func TestAGateReadOnlyByItselfDoesNotExcuseTheJobsThatNeedIt(t *testing.T) {
+	const head = "  test:\n    needs: scope\n"
+	const runs = "    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+	const skips = "    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n"
+	const script = "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: make report SCOPE=\"$SCOPE\"\n"
+	cases := map[string]struct{ own, other string }{
+		"a job that skips documentation":       {readsOwn, head + skips + runs},
+		"beside a script that uses the scope":  {script, head + skips + runs},
+		"steps that skip documentation":        {readsOwn, head + runs + "        if: needs.scope.outputs.scope != 'docs'\n"},
+		"a job that only needs it":             {readsOwn, head + runs},
+		"a job that skips by an index reading": {readsOwn, head + "    if: needs.scope.outputs['scope'] != 'docs'\n" + runs},
 	}
-	for name, step := range own {
-		text := ownScope + ownGate("scope") + step + carried + skipsOnly
+	for name, c := range cases {
+		text := ownScope + ownGate("scope") + c.own + carried + c.other
 		parses(t, name, text)
 		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text})
 		if len(got) != 1 || !strings.Contains(got[0].Message, "job scope ") {
