@@ -126,7 +126,10 @@ exceptions:
 
 An exception with a `path` and a `job` excuses that job; with a `path` alone it excuses every job
 of that workflow; with neither it excuses every job of the repository, for a project that has no
-arm64 runner to use. Each states the hazard, the scope and the decision, as
+arm64 runner to use. Several jobs of one workflow that are kept off arm64 for one reason may
+share an entry, which lists their ids as `jobs: [report, notify]` in place of `job`: literal ids,
+no patterns, and each that excuses nothing is stale by itself. Only this identifier takes a list.
+Each entry states the hazard, the scope and the decision, as
 `actionsqaci.unjustifiedException` requires. An exception that excuses nothing is reported by
 `actionsqaci.staleException`.
 
