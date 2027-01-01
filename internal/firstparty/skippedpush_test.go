@@ -26,6 +26,11 @@ func TestEventConcurrencyKeyWhereAPushOffTheDefaultBranchIsSkipped(t *testing.T)
 		return "  other:\n    if: " + condition + "\n    concurrency: " + concurrency + "\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
 	}
 
+	const steps = "    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	needing := func(needs, condition string) string {
+		return "  after:\n    needs: " + needs + "\n    if: " + condition + "\n    concurrency: production\n" + steps
+	}
+
 	cases := map[string]struct {
 		text     string
 		findings int
@@ -52,6 +57,30 @@ func TestEventConcurrencyKeyWhereAPushOffTheDefaultBranchIsSkipped(t *testing.T)
 		"a default-branch job's group":        {both + gated + other("github.ref == 'refs/heads/main'", "production"), 0},
 		"a default-branch job, narrowed more": {both + gated + other("github.ref_name == 'main' && github.actor != 'x'", "production"), 0},
 		"the guarded job's own group":         {both + gated + "    concurrency: production\n", 0},
+
+		// A job that needs a skipped job is skipped with it, unless its condition runs it anyway.
+		"needs the guarded job":         {both + gated + needing("[scope]", "github.actor != 'x'"), 0},
+		"needs it through another":      {both + gated + needing("middle", "github.actor != 'x'") + "  middle:\n    needs: scope\n" + steps, 0},
+		"needs it and always runs":      {both + gated + needing("scope", "always()"), 1},
+		"needs it, runs unless stopped": {both + gated + needing("scope", "${{ !cancelled() }}"), 1},
+		"needs it, runs on failure":     {both + gated + needing("scope", "failure() || github.actor == 'x'"), 1},
+		"needs an unguarded job":        {both + gated + needing("free", "github.actor != 'x'") + "  free:\n" + steps, 1},
+
+		// A condition that rules out one of the two runs, and beside each one that does not.
+		"not a pull request":           {both + gated + other("github.event_name != 'pull_request'", "production"), 0},
+		"not a pull request, or a bot": {both + gated + other("github.event_name != 'pull_request' || github.actor == 'x'", "production"), 1},
+		"a tag":                        {both + gated + other("startsWith(github.ref, 'refs/tags/')", "production"), 0},
+		"a branch by prefix":           {both + gated + other("startsWith(github.ref, 'refs/heads/')", "production"), 1},
+		"dispatched":                   {both + gated + other("github.event_name == 'workflow_dispatch'", "production"), 0},
+		"dispatched or anyone":         {both + gated + other("github.event_name == 'workflow_dispatch' || github.actor == 'x'", "production"), 1},
+		"main or master":               {both + gated + other("github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'", "production"), 0},
+		"main or a release branch":     {both + gated + other("github.ref == 'refs/heads/main' || github.ref_name == 'release'", "production"), 1},
+
+		// A context the two runs do not share keeps the groups apart.
+		"the workflow's ref":  {both + group("qa-${{ github.workflow_ref }}", "false") + gated, 0},
+		"the event's action":  {both + group("qa-${{ github.event.action || github.ref_name }}", "false") + gated, 0},
+		"the commit before":   {both + group("qa-${{ github.event.before }}", "false") + gated, 1},
+		"the workflow's name": {both + group("qa-${{ github.workflow }}", "false") + gated, 1},
 
 		// Only main and master are taken to be the default branch.
 		"another default branch": {"on:\n  push:\n    branches: [develop]\n  pull_request:\n" + shared + gated, 1},
