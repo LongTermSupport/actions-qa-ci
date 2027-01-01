@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 — 2027-01-01
+
 ### Added
 
 - An `actionsqaci.arm64Runner` exception may list the jobs it excuses, `jobs: [a, b]`, in place of
