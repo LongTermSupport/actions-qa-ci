@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- An `actionsqaci.arm64Runner` exception may list the jobs it excuses, `jobs: [a, b]`, in place of
+  one entry for each. Each id that excuses nothing is reported as stale.
+
 ## 0.7.14 — 2026-12-31
 
 ### Fixed

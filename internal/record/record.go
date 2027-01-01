@@ -120,6 +120,12 @@ type Exception struct {
 	// Job and Step narrow the exception to a job, and a step in it, by id or name.
 	Job  string `yaml:"job"`
 	Step string `yaml:"step"`
+	// Jobs narrows an arm64Runner exception to several jobs of the file, each by its id, in place
+	// of one entry for each.
+	Jobs []string `yaml:"jobs"`
+	// jobsWritten is the value of jobs as written, or nil when the key is absent: the decoder
+	// reads an empty jobs as no key at all, which would excuse the whole file.
+	jobsWritten *yaml.Node
 	// Hazard says what the defence would report here, Scope why that is accepted only here,
 	// and Decision where the acceptance was made.
 	Hazard   string `yaml:"hazard"`
@@ -296,6 +302,7 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 			continue
 		}
 		entry.Line = layout.lines[i]
+		entry.jobsWritten = layout.jobs[i]
 		rec.Exceptions = append(rec.Exceptions, *entry)
 	}
 
@@ -310,7 +317,9 @@ func Parse(data []byte, known func(id string) bool) (*Record, error) {
 // layout is what the decoder does not keep: where each entry starts and what kind of scalar
 // the version was written as.
 type layout struct {
-	lines         []int
+	lines []int
+	// jobs is, for each exception, the value of its jobs key, or nil when it has none.
+	jobs          []*yaml.Node
 	templateLines []int
 	requiredLines []int
 	// unanalysedLines are the lines of the entries of analyse.unanalysed.
@@ -334,6 +343,54 @@ type layout struct {
 	indivisibleLines []int
 	// retentionLines are the lines of the entries of artefactRetention.
 	retentionLines []int
+}
+
+// writtenValue is the value a mapping gives the key, or nil when it does not have the key.
+func writtenValue(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+
+	return nil
+}
+
+// jobsFaults are what is wrong with an exception's jobs as written. A list may excuse only what
+// one entry for each of its jobs would, so it is a list of literal job ids and nothing else.
+func (e Exception) jobsFaults() []string {
+	written := e.jobsWritten
+	if written == nil {
+		return nil
+	}
+	var faults []string
+	if e.ID != finding.ToolPrefix+".arm64Runner" {
+		faults = append(faults, "jobs is only for "+finding.ToolPrefix+".arm64Runner; write one entry for each job, with job")
+	}
+	if e.Path == "" {
+		faults = append(faults, "jobs needs a path to be in")
+	}
+	if e.Job != "" || e.Step != "" {
+		faults = append(faults, "jobs cannot be written with job or step")
+	}
+	if written.Kind != yaml.SequenceNode || len(written.Content) == 0 {
+		return append(faults, "jobs must be a list of job ids")
+	}
+	listed := map[string]bool{}
+	for i, item := range written.Content {
+		switch {
+		case item.Kind != yaml.ScalarNode || item.ShortTag() != "!!str" || !jobID.MatchString(item.Value):
+			faults = append(faults, fmt.Sprintf("jobs entry %d %q is not a job id: letters, digits, - and _, not starting with a digit or -", i+1, item.Value))
+		case listed[item.Value]:
+			faults = append(faults, fmt.Sprintf("jobs names %s twice", item.Value))
+		}
+		listed[item.Value] = true
+	}
+
+	return faults
 }
 
 // writtenCopies is the number of entries in a template's copies list as written, or -1.
@@ -395,6 +452,7 @@ func readLayout(data []byte) (layout, error) {
 			}
 			for _, item := range top[i+1].Content {
 				found.lines = append(found.lines, item.Line)
+				found.jobs = append(found.jobs, writtenValue(item, "jobs"))
 			}
 		case "requiredChecks":
 			if top[i+1].Kind != yaml.SequenceNode {
@@ -516,7 +574,7 @@ func (e Exception) shapeFaults(known func(id string) bool) []string {
 		faults = append(faults, "a job or step needs a path to be in")
 	}
 
-	return faults
+	return append(faults, e.jobsFaults()...)
 }
 
 // pathProblem says why a string cannot be a repository-relative file path, or returns "".

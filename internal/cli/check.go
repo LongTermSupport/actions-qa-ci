@@ -178,6 +178,7 @@ func runCheck(env Env, arguments checkArguments, stdout, stderr io.Writer) int {
 		found = applied.Findings
 		if fullRun(arguments) {
 			found = append(found, exceptions.Stale(rec, judgeable(rec, applied.Matched, arguments.online, env.Version))...)
+			found = append(found, exceptions.StaleJobs(rec, applied.Idle)...)
 		}
 	}
 
