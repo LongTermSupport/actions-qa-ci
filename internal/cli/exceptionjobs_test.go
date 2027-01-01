@@ -44,7 +44,7 @@ func TestAnArm64ExceptionMayListTheJobsItExcuses(t *testing.T) {
 
 	code, stdout, stderr := runReal(realEnv(t, thisProgram(t, roomy)), "check", "--format", "agent")
 
-	if code != cli.ExitFindings || strings.Count(stdout, "actionsqaci.arm64Runner:") != 1 || !strings.Contains(stdout, "job c runs") {
+	if code != cli.ExitFindings || strings.Count(stdout, "actionsqaci.arm64Runner job ") != 1 || !strings.Contains(stdout, "job c runs") {
 		t.Errorf("exit = %d, want one arm64Runner finding, for job c; stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if strings.Count(stdout, "matched no finding") != 1 || !strings.Contains(stdout, "job gone") {
