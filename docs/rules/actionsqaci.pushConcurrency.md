@@ -44,7 +44,8 @@ concurrency:
 ```
 
 A workflow that a push to other branches and a `pull_request` both start keys on
-`github.head_ref || github.ref_name` instead (`actionsqaci.eventConcurrencyKey`).
+`github.head_ref || github.ref_name` instead, unless a job skips pushes off the default branch,
+when `push` lists only that branch (`actionsqaci.eventConcurrencyKey`).
 
 To keep a running `main` build and drop only the queued ones, say so:
 

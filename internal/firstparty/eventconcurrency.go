@@ -24,7 +24,13 @@ var (
 	// differsByEvent are the contexts that do not hold the same value in a push run and in a pull
 	// request run of one branch.
 	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|sha|run_id|run_number|event\.(pull_request|number|ref|after|head_commit))\b`)
+	// notAPush and onDefault are the two arms, matched as text with whitespace removed, of a
+	// condition that lets a pull request through and a push only on the default branch.
+	notAPush  = regexp.MustCompile(`^github\.event_name(!='push'|=='pull_request')$`)
+	onDefault = regexp.MustCompile(`^github\.ref(_name)?==(github\.event\.repository\.default_branch|'(refs/heads/)?(main|master)'|format\('refs/heads/\{0\}',github\.event\.repository\.default_branch\))$`)
 )
+
+const skippedPushFix = "list only the default branch under push: branches, so that a branch with a pull request is checked by its pull_request run alone"
 
 const eventConcurrencyFix = "key the group on github.head_ref || github.ref_name, which is the branch's name in both, for example group: \"${{ github.workflow }}-${{ github.head_ref || github.ref_name }}\""
 
@@ -33,6 +39,9 @@ const eventConcurrencyFix = "key the group on github.head_ref || github.ref_name
 // group, matched as text, differs between the two for one branch. Where a push can start on the
 // default branch, a group built per run that actionsqaci.pushConcurrency reads is its to judge
 // and is left alone.
+//
+// Where a job skips a push off the default branch, a finding is also reported at a group the two
+// events share, whatever it cancels: a run that queues in a group cancels the one pending there.
 func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 	top, err := readWorkflow(file)
 	if err != nil || top == nil {
@@ -53,6 +62,7 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 		}
 	}
 
+	skips := skipsPushOffDefault(top)
 	var found []finding.Finding
 	for _, owner := range owners {
 		key, concurrency := entry(owner, "concurrency")
@@ -63,15 +73,24 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 		readByPush := owner == top || valueOf(top, "concurrency") == nil
 		judgedForPush := perRun(group) != "" && admitsDefaultBranch(push.config) &&
 			(readByPush || perRunOf(concurrency, group) == "")
-		if !grouped || !canCancel(concurrency) || judgedForPush {
+		if !grouped || judgedForPush {
 			continue
 		}
 		rest := oneBranchValues.ReplaceAllString(asRead(strings.Join(strings.Fields(group), "")), "")
 		differs := differsByEvent.FindString(rest)
-		if differs == "" {
+		var message string
+		switch {
+		case differs == "" && skips:
+			message = "a job of this workflow skips a push off the default branch, and a push and a pull request of one branch share this concurrency group, so the run that skips can cancel or displace the run that does the check; " + skippedPushFix
+		case differs != "" && canCancel(concurrency):
+			fix := eventConcurrencyFix
+			if skips {
+				fix = "a job skips a push off the default branch, so " + skippedPushFix
+			}
+			message = fmt.Sprintf("a push and a pull request of one branch both start this and its concurrency group uses %s, which differs between them, so the two runs never cancel each other and both complete; %s", differs, fix)
+		default:
 			continue
 		}
-		message := fmt.Sprintf("a push and a pull request of one branch both start this and its concurrency group uses %s, which differs between them, so the two runs never cancel each other and both complete; %s", differs, eventConcurrencyFix)
 		f, err := newFinding(EventConcurrencyKey, file, key.Line, key.Column, message)
 		if err != nil {
 			return nil, err
@@ -104,6 +123,29 @@ func admitsOtherBranch(push *yaml.Node) bool {
 	_, tagsIgnored := list(push, "tags-ignore")
 
 	return !tags && !tagsIgnored
+}
+
+// skipsPushOffDefault says whether some job's condition lets a pull request through and a push
+// only on the default branch.
+func skipsPushOffDefault(top *yaml.Node) bool {
+	_, jobs := entry(top, "jobs")
+	if jobs == nil || jobs.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 1; i < len(jobs.Content); i += 2 {
+		_, condition := entry(resolve(jobs.Content[i]), "if")
+		if condition == nil {
+			continue
+		}
+		written := asRead(strings.Join(strings.Fields(condition.Value), ""))
+		written = strings.TrimSuffix(strings.TrimPrefix(written, "${{"), "}}")
+		arms := splitOutside(written, "||")
+		if slices.ContainsFunc(arms, notAPush.MatchString) && slices.ContainsFunc(arms, onDefault.MatchString) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // canCancel says whether a concurrency can cancel a run in progress: cancel-in-progress is there
