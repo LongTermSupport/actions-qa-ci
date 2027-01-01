@@ -144,9 +144,16 @@ func missingGate(top *yaml.Node) (int, bool) {
 // work it does (jobReadsScope). A gate none of whose QA jobs reads it passes only when the record
 // declares every one of them indivisible.
 func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, fullRun record.FullRun, report func(int, int, string) error) error {
+	carried := false
+	for _, gate := range gates {
+		carried = carried || gate.consult != ""
+	}
+	if !carried {
+		return ownReadFindings(jobs, gates, report)
+	}
 	for id, gate := range gates {
 		if gate.consult == "" {
-			continue // docsOnlyPush reports a gate whose answer is no job output
+			continue // another gate carries its answer; docsOnlyPush reports this one
 		}
 		if readsScope(jobs, gates, gate.consult) || allIndivisible(jobs, id, gate.consult, file, fullRun) {
 			continue
@@ -158,6 +165,42 @@ func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, 
 	}
 
 	return nil
+}
+
+// ownReadFindings judges a workflow no gate of which carries its answer to other jobs: a job may
+// measure the change itself and choose its own work by the step's output. Where no job does,
+// nothing reads any answer, whether or not docsOnlyPush looks at the workflow.
+func ownReadFindings(jobs *yaml.Node, gates map[string]docsGate, report func(int, int, string) error) error {
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		if _, isGate := gates[jobs.Content[i].Value]; isGate && readsOwnScope(resolve(jobs.Content[i+1])) {
+			return nil
+		}
+	}
+	for id, gate := range gates {
+		message := fmt.Sprintf("job %s runs actions-qa scope, but nothing reads its answer, so every change runs the full suite. Give the step an id and let its output choose the work, in this job (if: steps.<id>.outputs.scope == 'full', or env: {SCOPE: ${{ steps.<id>.outputs.scope }}}) or, through a job output {scope: ${{ steps.<id>.outputs.scope }}}, in the jobs that need this one", id)
+		if err := report(gate.key.Line, gate.key.Column, message); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// readsOwnScope says whether the output of a scope step of the job chooses work the job does.
+func readsOwnScope(body *yaml.Node) bool {
+	_, steps := entry(body, "steps")
+	if steps == nil || steps.Kind != yaml.SequenceNode {
+		return false
+	}
+
+	return slices.ContainsFunc(steps.Content, func(step *yaml.Node) bool {
+		_, run := entry(step, "run")
+		_, id := entry(step, "id")
+
+		return run != nil && run.Kind == yaml.ScalarNode && runsGate(run.Value) &&
+			id != nil && id.Kind == yaml.ScalarNode && id.Value != "" &&
+			jobReadsScope(body, "steps."+id.Value+".outputs.scope")
+	})
 }
 
 func readsScope(jobs *yaml.Node, gates map[string]docsGate, consult string) bool {
