@@ -153,9 +153,10 @@ func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, 
 		}
 		body := dotted(jobs.Content[i+1])
 		own, outputs := scopeSteps(body), answerOutputs(id, body)
-		// Where other jobs skip on the answer, the gate's own reading does not speak for them.
-		scoped := slices.ContainsFunc(outputs, func(c string) bool { return len(qaJobs(jobs, id, c)) > 0 })
-		if !scoped && slices.ContainsFunc(own, func(c string) bool { return jobReadsScope(body, c) }) ||
+		// Where the answer is carried and other jobs need this one, the gate's own reading does
+		// not speak for them, however they skip on it or whether they do at all.
+		forOthers := len(outputs) > 0 && neededByAny(jobs, id)
+		if !forOthers && slices.ContainsFunc(own, func(c string) bool { return jobReadsScope(body, c) }) ||
 			slices.ContainsFunc(outputs, func(c string) bool { return readsScope(jobs, gates, c) }) ||
 			(gate.consult != "" && allIndivisible(jobs, id, gate.consult, file, fullRun)) {
 			continue
@@ -170,6 +171,17 @@ func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, 
 	}
 
 	return nil
+}
+
+// neededByAny says whether a job of the workflow names this one in its needs.
+func neededByAny(jobs *yaml.Node, id string) bool {
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		if needsJob(resolve(jobs.Content[i+1]), id) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // scopeSteps are the expressions that read, in their own job, the output of each of its scope
