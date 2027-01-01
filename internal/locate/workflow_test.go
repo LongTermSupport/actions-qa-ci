@@ -10,7 +10,7 @@ import (
 func within(t *testing.T, data string, line int, job, step string) bool {
 	t.Helper()
 
-	return locate.Parse([]byte(data)).Within(line, job, step)
+	return locate.Parse([]byte(data)).Within(line, 1, job, step)
 }
 
 func TestAKeyAfterTheLastJobIsInNoJob(t *testing.T) {
@@ -21,7 +21,7 @@ func TestAKeyAfterTheLastJobIsInNoJob(t *testing.T) {
 			t.Errorf("line %d: Within(job last) = %v, want %v", line, got, want)
 		}
 	}
-	if got := locate.Parse([]byte(data)).Find(11); got != (locate.Location{}) {
+	if got := locate.Parse([]byte(data)).Find(11, 1); got != (locate.Location{}) {
 		t.Errorf("Find(11) = %+v; a top-level key after the jobs is in no job", got)
 	}
 }
@@ -90,7 +90,7 @@ func TestAnIDWinsOverANameAndAnAmbiguousNameMatchesNothing(t *testing.T) {
 
 func TestStepsOrJobsSharingALineCannotBeToldApart(t *testing.T) {
 	steps := "jobs:\n  a:\n    steps: [{name: A, run: x}, {name: B, run: y}]\n"
-	if got := locate.Parse([]byte(steps)).Find(3); got.Job != "a" || got.Step != "" || got.StepName != "" {
+	if got := locate.Parse([]byte(steps)).Find(3, 1); got.Job != "a" || got.Step != "" || got.StepName != "" {
 		t.Errorf("Find = %+v; the job is known, the step is not", got)
 	}
 	if within(t, steps, 3, "a", "A") || within(t, steps, 3, "a", "B") || !within(t, steps, 3, "a", "") {
@@ -98,7 +98,7 @@ func TestStepsOrJobsSharingALineCannotBeToldApart(t *testing.T) {
 	}
 
 	jobs := "jobs: {a: {name: A}, b: {name: B}}\n"
-	if got := locate.Parse([]byte(jobs)).Find(1); got != (locate.Location{}) {
+	if got := locate.Parse([]byte(jobs)).Find(1, 1); got != (locate.Location{}) {
 		t.Errorf("Find = %+v; jobs sharing a line cannot be told apart", got)
 	}
 	if within(t, jobs, 1, "a", "") || within(t, jobs, 1, "b", "") {
@@ -109,7 +109,7 @@ func TestStepsOrJobsSharingALineCannotBeToldApart(t *testing.T) {
 func TestAnAliasMakesTheWorkflowUnplaceableRatherThanGuessed(t *testing.T) {
 	data := "jobs:\n  b1:\n    steps: &s\n      - run: echo\n  b2:\n    steps: *s\n"
 
-	if got := locate.Parse([]byte(data)).Find(4); got != (locate.Location{}) {
+	if got := locate.Parse([]byte(data)).Find(4, 1); got != (locate.Location{}) {
 		t.Errorf("Find = %+v", got)
 	}
 	if within(t, data, 4, "b1", "") || within(t, data, 4, "b2", "") {
@@ -135,7 +135,7 @@ func TestLinesAreCountedWhateverTheLineEndingsAndTheEndOfTheFile(t *testing.T) {
 }
 
 func TestFindIsTheSameAsParsingThenFinding(t *testing.T) {
-	if locate.Find([]byte(workflow), 8) != locate.Parse([]byte(workflow)).Find(8) {
+	if locate.Find([]byte(workflow), 8, 1) != locate.Parse([]byte(workflow)).Find(8, 1) {
 		t.Error("Find and Parse().Find disagree")
 	}
 }
@@ -144,7 +144,7 @@ func TestAnUnreadableWorkflowIsUnplaceable(t *testing.T) {
 	for name, data := range map[string]string{"not yaml": "jobs: [\n", "empty": "", "a sequence": "- a\n", "jobs a list": "jobs:\n  - a\n"} {
 		w := locate.Parse([]byte(data))
 
-		if w.Find(1) != (locate.Location{}) || w.Within(1, "a", "") || w.Within(1, "", "") {
+		if w.Find(1, 1) != (locate.Location{}) || w.Within(1, 1, "a", "") || w.Within(1, 1, "", "") {
 			t.Errorf("%s: placed something", name)
 		}
 	}

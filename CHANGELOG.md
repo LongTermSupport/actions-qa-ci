@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- An exception naming a `job`, `jobs` or `step` now works in a workflow that holds a YAML alias.
+  Before, nothing in such a workflow was placed, so the findings stayed open and the exception was
+  reported stale. A line inside an anchored node that an alias repeats elsewhere is still placed in
+  neither, so a finding there can only be excepted by `path`.
+
 ## 0.8.0 — 2027-01-01
 
 ### Added

@@ -1,0 +1,163 @@
+package locate_test
+
+import (
+	"testing"
+
+	"github.com/LongTermSupport/actions-qa-ci/internal/locate"
+)
+
+// place is what a line must and must not be placed in: the job, and the step, by name.
+type place struct {
+	line      int
+	job, step string
+	want      bool
+}
+
+// pastTheAnchor is a column to the right of every anchor in these rows.
+const pastTheAnchor = 80
+
+func checkPlaces(t *testing.T, data string, places []place) {
+	t.Helper()
+	workflow := locate.Parse([]byte(data))
+	for _, p := range places {
+		if got := workflow.Within(p.line, pastTheAnchor, p.job, p.step); got != p.want {
+			t.Errorf("Within(line %d, job %q, step %q) = %v, want %v", p.line, p.job, p.step, got, p.want)
+		}
+	}
+}
+
+// An alias repeats some lines; every other line is still where it is written.
+func TestAnAliasLeavesOnlyTheLinesItRepeatsUnplaced(t *testing.T) {
+	const scalar = `jobs:
+  one:
+    runs-on: &pool [self-hosted, linux]
+    steps:
+      - run: "true"
+  two:
+    runs-on: *pool
+    steps:
+      - run: "true"
+`
+	checkPlaces(t, scalar, []place{
+		{2, "one", "", true},
+		{6, "two", "", true},
+		{5, "one", "", true},
+		{7, "two", "", true},
+		{3, "one", "", false}, // two runs on these labels as well
+		{3, "two", "", false},
+	})
+}
+
+func TestAnAnchoredStepBelongsToNoOneJobThatAnotherRepeatsItIn(t *testing.T) {
+	const steps = `jobs:
+  one:
+    steps:
+      - &shared
+        name: build
+        run: |
+          make
+          make check
+      - name: own
+        run: "true"
+  two:
+    steps:
+      - *shared
+      - name: other
+        run: "true"
+`
+	checkPlaces(t, steps, []place{
+		{2, "one", "", true},
+		{11, "two", "", true},
+		{10, "one", "own", true},
+		{15, "two", "other", true},
+		{5, "one", "", false},
+		{8, "one", "", false},
+		{8, "one", "build", false},
+		{13, "two", "", true}, // the line that repeats it is two's alone
+	})
+}
+
+// A step repeated inside its own job is that job's, and neither step's.
+func TestAStepRepeatedInItsOwnJobIsInTheJobAndInNoStep(t *testing.T) {
+	const repeated = `jobs:
+  one:
+    steps:
+      - &again
+        name: build
+        run: make
+      - *again
+`
+	checkPlaces(t, repeated, []place{
+		{6, "one", "", true},
+		{6, "one", "build", false},
+	})
+}
+
+func TestAWholeJobRepeatedLeavesBothKeysPlacedAndItsBodyInNeither(t *testing.T) {
+	const jobs = `jobs:
+  one: &whole
+    runs-on: linux
+    steps:
+      - run: make
+  two: *whole
+`
+	// Line 2 holds the key of one and then the anchor: the key is one's alone.
+	if w := locate.Parse([]byte(jobs)); !w.Within(2, 3, "one", "") || w.Within(2, 8, "one", "") || w.Within(2, 0, "one", "") {
+		t.Error("before the anchor is one's; from the anchor on, or at no known column, is nobody's")
+	}
+	checkPlaces(t, jobs, []place{
+		{6, "two", "", true},
+		{3, "one", "", false},
+		{5, "one", "", false},
+		{5, "two", "", false},
+	})
+}
+
+// A repeat of a repeat carries the inner lines as far as the outer one goes.
+func TestAnAliasInsideARepeatedNodeCarriesItsLinesFurther(t *testing.T) {
+	const nested = `jobs:
+  one:
+    env: &outer
+      FIRST: &inner value
+      SECOND: *inner
+    steps:
+      - run: "true"
+  two:
+    env: *outer
+`
+	checkPlaces(t, nested, []place{
+		{4, "one", "", false},
+		{7, "one", "", true},
+		{9, "two", "", true},
+	})
+}
+
+// A repeated node that the next key follows on its last line still holds that line.
+func TestARepeatedFlowNodeHoldsItsLastLine(t *testing.T) {
+	const flow = `jobs:
+  one:
+    env: {A: &both [first,
+      second], B: c}
+  two:
+    env: {A: *both}
+`
+	checkPlaces(t, flow, []place{
+		{3, "one", "", false},
+		{4, "one", "", false},
+		{6, "two", "", true},
+	})
+}
+
+func TestAnAnchorOutsideTheJobsPlacesTheirOwnLinesAll(t *testing.T) {
+	const outside = `env:
+  WHERE: &pool linux
+jobs:
+  one:
+    runs-on: *pool
+`
+	checkPlaces(t, outside, []place{
+		{4, "one", "", true},
+		{5, "one", "", true},
+		{2, "one", "", false},
+	})
+}

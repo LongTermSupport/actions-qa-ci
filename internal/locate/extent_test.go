@@ -23,7 +23,7 @@ func TestEveryLineBreakTheYAMLReaderCountsIsCountedHere(t *testing.T) {
 			data string
 			last int
 		}{"inside a comment": {inside, 6}, "ending the file": {ending, 5}} {
-			if !locate.Parse([]byte(c.data)).Within(c.last, "b", "") {
+			if !locate.Parse([]byte(c.data)).Within(c.last, 1, "b", "") {
 				t.Errorf("%s, %s: the last line is not in the last job", name, what)
 			}
 		}
@@ -62,7 +62,7 @@ func TestAJobOrStepNamedAloneCoversOnlyThatOneAndNeverTheWholeFile(t *testing.T)
 		{"nothing wanted, inside a job", 3, "", "", true},
 		{"nothing wanted, outside every job", 1, "", "", false},
 	} {
-		if got := w.Within(c.line, c.job, c.step); got != c.want {
+		if got := w.Within(c.line, 1, c.job, c.step); got != c.want {
 			t.Errorf("%s: Within(%d, %q, %q) = %v, want %v", c.name, c.line, c.job, c.step, got, c.want)
 		}
 	}
@@ -73,11 +73,11 @@ func TestAnIDTwoJobsOrStepsShareNamesNoneOfThem(t *testing.T) {
 	duplicated := data + "  a:\n    steps:\n      - run: z\n"
 
 	w := locate.Parse([]byte(data))
-	if w.Within(5, "a", "s") || w.Within(7, "a", "s") || !w.Within(5, "a", "") {
+	if w.Within(5, 1, "a", "s") || w.Within(7, 1, "a", "s") || !w.Within(5, 1, "a", "") {
 		t.Error("a step id two steps share names neither, and the job is still the job")
 	}
 	d := locate.Parse([]byte(duplicated))
-	if d.Within(5, "a", "") || d.Within(9, "a", "") {
+	if d.Within(5, 1, "a", "") || d.Within(9, 1, "a", "") {
 		t.Error("a job id two jobs share names neither")
 	}
 }

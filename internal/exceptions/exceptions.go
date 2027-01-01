@@ -68,12 +68,12 @@ func Apply(rec *record.Record, findings []finding.Finding, read func(path string
 					return Result{}, err
 				}
 				if len(e.Jobs) > 0 {
-					job := placed.Find(f.Line).Job
+					job := placed.Find(f.Line, f.Col).Job
 					if !slices.Contains(e.Jobs, job) {
 						continue
 					}
 					used[IdleJob{i, job}] = true
-				} else if !placed.Within(f.Line, e.Job, e.Step) {
+				} else if !placed.Within(f.Line, f.Col, e.Job, e.Step) {
 					continue
 				}
 			}
