@@ -225,6 +225,10 @@ func repeats(top *yaml.Node, limit int) []repeat {
 			end := limit
 			if next := i - i%width + width; next < len(node.Content) {
 				end = node.Content[next].Line
+				// Inside brackets the next one may begin on the line this one ends on.
+				if node.Style&yaml.FlowStyle != 0 {
+					end++
+				}
 			}
 			if width == 2 && i%2 == 0 {
 				end = child.Line + 1
