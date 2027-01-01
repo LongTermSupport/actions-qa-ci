@@ -36,12 +36,19 @@ func isShellcheckCode(id string) bool {
 	return err == nil && number >= 1000 && number <= 3999
 }
 
+// isActionOnly says whether a file is an action's and no workflow.
+func isActionOnly(file string) bool {
+	base := path.Base(file)
+
+	return (base == "action.yml" || base == "action.yaml") && !check.IsWorkflow(file)
+}
+
 func checkCode(id string) func(string) ([]finding.Finding, error) {
 	return func(file string) ([]finding.Finding, error) {
 		// An action's steps are read as the shellcheck lane reads them: actionlint itself
 		// reads workflows only, and would report an action clean.
 		lint := Lint
-		if base := path.Base(file); (base == "action.yml" || base == "action.yaml") && !check.IsWorkflow(file) {
+		if isActionOnly(file) {
 			lint = LintAction
 		}
 		all, err := lint(file)

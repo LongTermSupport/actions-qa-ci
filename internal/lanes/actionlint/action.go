@@ -11,6 +11,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
+	"github.com/LongTermSupport/actions-qa-ci/internal/registry"
 )
 
 // syntaxKind is actionlint's kind for a file that is not a valid workflow.
@@ -28,19 +29,25 @@ type scriptStep struct {
 // at a repository-relative path. Each step is given to actionlint as the one step of a workflow,
 // so that expressions, shells and levels are read as they are for a workflow's step; only
 // ShellCheck's findings are kept, at the step's run key. A file that is no composite action has
-// none, and one that is not YAML is actionsqaci.singleDocument's to report. One whose steps
-// cannot be read is an error.
+// none, and one that is not YAML is actionsqaci.singleDocument's to report. What cannot be read
+// as runs, steps or a script is a syntax-check finding where it is.
 func LintAction(path string) (found []finding.Finding, err error) {
 	data, err := os.ReadFile(filepath.FromSlash(path))
 	if err != nil {
 		return nil, fmt.Errorf("cannot read %s: %w", path, err)
 	}
-	steps, err := compositeScripts(data)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read the steps of the action %s: %w", path, err)
+	steps, faults := compositeScripts(data)
+	for _, fault := range faults {
+		f, err := fault.finding(path)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, f)
 	}
 	if len(steps) == 0 {
-		return nil, nil
+		finding.Sort(found)
+
+		return found, nil
 	}
 
 	run, err := newShellLinter()
@@ -85,16 +92,17 @@ func LintAction(path string) (found []finding.Finding, err error) {
 	return found, nil
 }
 
-// ChecksShell says whether the file at a repository-relative path is a composite action with a
-// script ShellCheck reads. A file whose steps cannot be read has none: the lane reports that.
+// ChecksShell says whether the lane has something to say about the file at a repository-relative
+// path: a composite action with a script ShellCheck reads, or with a part that cannot be read. A
+// file that cannot be opened has neither: the lane reports that.
 func ChecksShell(path string) bool {
 	data, err := os.ReadFile(filepath.FromSlash(path))
 	if err != nil {
 		return false
 	}
-	steps, err := compositeScripts(data)
+	steps, faults := compositeScripts(data)
 
-	return err == nil && slices.ContainsFunc(steps, func(s scriptStep) bool { return isPosixShell(s.Shell) })
+	return len(faults) > 0 || slices.ContainsFunc(steps, func(s scriptStep) bool { return isPosixShell(s.Shell) })
 }
 
 // isPosixShell says whether actionlint hands a step of this shell to ShellCheck; a step that
@@ -103,58 +111,116 @@ func isPosixShell(shell string) bool {
 	return shell == "" || shell == "bash" || shell == "sh" || strings.HasPrefix(shell, "bash ") || strings.HasPrefix(shell, "sh ")
 }
 
-// compositeScripts are the steps of a composite action that have a script. Data that is not
-// YAML has none here (actionsqaci.singleDocument reports it); an action whose runs, steps or
-// script cannot be read is an error, never one with nothing to check.
-func compositeScripts(data []byte) ([]scriptStep, error) {
+// fault is a part of an action that cannot be read, and where it is.
+type fault struct {
+	line, column int
+	message      string
+}
+
+func faultAt(node *yaml.Node, message string) fault {
+	return fault{node.Line, node.Column, message}
+}
+
+// finding is the fault in the file at path as a syntax-check finding.
+func (x fault) finding(path string) (finding.Finding, error) {
+	f := finding.Finding{
+		ID:         ID(syntaxKind),
+		Tool:       Tool,
+		UpstreamID: syntaxKind,
+		Path:       path,
+		Line:       max(x.line, 1),
+		Col:        max(x.column, 1),
+		Severity:   finding.SeverityError,
+		Message:    x.message,
+		DocPath:    registry.DocPath(ID(syntaxKind)),
+	}
+	if err := f.Validate(); err != nil {
+		return finding.Finding{}, fmt.Errorf("the fault in %s cannot be reported: %w", path, err)
+	}
+
+	return f, nil
+}
+
+// compositeScripts are the steps of a composite action that have a script, and the parts of the
+// action that cannot be read: none of those is ever an action with nothing to check. Data that
+// is not YAML has neither here (actionsqaci.singleDocument reports it).
+func compositeScripts(data []byte) ([]scriptStep, []fault) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(data, &document); err != nil || len(document.Content) == 0 {
 		return nil, nil
 	}
 	var action struct {
-		Runs struct {
-			Using string      `yaml:"using"`
-			Steps []yaml.Node `yaml:"steps"`
-		} `yaml:"runs"`
+		Runs yaml.Node `yaml:"runs"`
 	}
 	if err := document.Decode(&action); err != nil {
-		return nil, err
+		return nil, []fault{faultAt(document.Content[0], "the action cannot be read: "+err.Error())}
 	}
-	if !strings.EqualFold(action.Runs.Using, "composite") {
+	if action.Runs.Kind == 0 || action.Runs.ShortTag() == "!!null" {
+		return nil, nil
+	}
+	var runs struct {
+		Using string    `yaml:"using"`
+		Steps yaml.Node `yaml:"steps"`
+	}
+	if err := action.Runs.Decode(&runs); err != nil {
+		return nil, []fault{faultAt(&action.Runs, "runs cannot be read: "+err.Error())}
+	}
+	list := followed(&runs.Steps)
+	if list.Kind != 0 && list.ShortTag() != "!!null" && list.Kind != yaml.SequenceNode {
+		return nil, []fault{faultAt(&runs.Steps, "steps is not a sequence")}
+	}
+	if !strings.EqualFold(runs.Using, "composite") {
 		return nil, nil
 	}
 
 	var steps []scriptStep
-	for _, node := range action.Runs.Steps {
-		mapping := &node
-		if mapping.Kind == yaml.AliasNode && mapping.Alias != nil {
-			mapping = mapping.Alias
-		}
-		if mapping.Kind != yaml.MappingNode {
-			return nil, fmt.Errorf("the step at line %d is not a mapping", node.Line)
-		}
-		var step scriptStep
-		for i := 0; i+1 < len(mapping.Content); i += 2 {
-			key, value := mapping.Content[i], mapping.Content[i+1]
-			if value.Kind == yaml.AliasNode && value.Alias != nil {
-				value = value.Alias
-			}
-			if key.Value != "run" && key.Value != "shell" {
-				continue
-			}
-			if value.Kind != yaml.ScalarNode {
-				return nil, fmt.Errorf("the %s of the step at line %d is not a string", key.Value, key.Line)
-			}
-			if key.Value == "shell" {
-				step.Shell = value.Value
-			} else if value.ShortTag() != "!!null" {
-				step.Run, step.line, step.column = value.Value, key.Line, key.Column
-			}
-		}
-		if strings.TrimSpace(step.Run) != "" {
+	var faults []fault
+	for _, node := range list.Content {
+		step, bad := readStep(node)
+		if bad != nil {
+			faults = append(faults, *bad)
+		} else if strings.TrimSpace(step.Run) != "" {
 			steps = append(steps, step)
 		}
 	}
 
-	return steps, nil
+	return steps, faults
+}
+
+// readStep is one step of a composite action, or what in it cannot be read.
+func readStep(node *yaml.Node) (scriptStep, *fault) {
+	var step scriptStep
+	mapping := followed(node)
+	if mapping.Kind != yaml.MappingNode {
+		bad := faultAt(node, "the step is not a mapping")
+
+		return step, &bad
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		key, value := mapping.Content[i], followed(mapping.Content[i+1])
+		if key.Value != "run" && key.Value != "shell" {
+			continue
+		}
+		if value.Kind != yaml.ScalarNode {
+			bad := faultAt(key, fmt.Sprintf("the %s of the step is not a string", key.Value))
+
+			return step, &bad
+		}
+		if key.Value == "shell" {
+			step.Shell = value.Value
+		} else if value.ShortTag() != "!!null" {
+			step.Run, step.line, step.column = value.Value, key.Line, key.Column
+		}
+	}
+
+	return step, nil
+}
+
+// followed is the node an alias stands for, and any other node itself.
+func followed(node *yaml.Node) *yaml.Node {
+	if node.Kind == yaml.AliasNode && node.Alias != nil {
+		return node.Alias
+	}
+
+	return node
 }

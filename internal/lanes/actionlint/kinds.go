@@ -70,7 +70,12 @@ func Rules() []registry.Rule {
 
 func checkKind(kind string) func(string) ([]finding.Finding, error) {
 	return func(path string) ([]finding.Finding, error) {
-		all, err := Lint(path)
+		// An action's own syntax-check findings come from the lane that reads its steps.
+		lint := Lint
+		if kind == syntaxKind && isActionOnly(path) {
+			lint = LintAction
+		}
+		all, err := lint(path)
 		if err != nil {
 			return nil, err
 		}

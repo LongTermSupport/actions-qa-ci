@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- A composite action whose `runs`, `steps`, step, `run` or `shell` is of the wrong type is now an
+  `actionsqaci.actionlint.syntax-check` finding (exit 1) where it is wrong, and its other steps are
+  still checked. Before, the whole run ended with exit 3 as though the toolchain had failed.
+
 ## 0.8.1 — 2027-01-01
 
 ### Fixed
