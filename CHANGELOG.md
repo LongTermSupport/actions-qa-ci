@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.3 — 2027-01-01
+
 ### Changed
 
 - `actionsqaci.eventConcurrencyKey` can newly fail. Where a push and a pull request both start a
