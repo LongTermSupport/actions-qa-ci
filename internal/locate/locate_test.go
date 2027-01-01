@@ -46,7 +46,7 @@ func TestFindSaysWhichJobAndStepALineIsIn(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		got := locate.Find([]byte(workflow), c.line)
+		got := locate.Find([]byte(workflow), c.line, 1)
 
 		if got != c.want {
 			t.Errorf("%s (line %d): %+v, want %+v", c.name, c.line, got, c.want)
@@ -56,7 +56,7 @@ func TestFindSaysWhichJobAndStepALineIsIn(t *testing.T) {
 
 func TestFindSaysNothingAboutALineOutsideEveryJob(t *testing.T) {
 	for _, line := range []int{0, 1, 2, 3, -1, 999} {
-		if got := locate.Find([]byte(workflow), line); got != (locate.Location{}) {
+		if got := locate.Find([]byte(workflow), line, 1); got != (locate.Location{}) {
 			t.Errorf("line %d: %+v; a line outside every job has no location", line, got)
 		}
 	}
@@ -71,7 +71,7 @@ func TestFindSaysNothingWhenTheFileIsNotAWorkflowItCanRead(t *testing.T) {
 		"empty":              "",
 		"steps is a mapping": "jobs:\n  a:\n    steps:\n      run: x\n",
 	} {
-		got := locate.Find([]byte(data), 3)
+		got := locate.Find([]byte(data), 3, 1)
 
 		if got.Step != "" {
 			t.Errorf("%s: %+v; no step can be named", name, got)
@@ -82,7 +82,7 @@ func TestFindSaysNothingWhenTheFileIsNotAWorkflowItCanRead(t *testing.T) {
 func TestFindDoesNotNameAJobOrStepWhoseNameIsNotText(t *testing.T) {
 	data := "jobs:\n  a:\n    name: [1, 2]\n    steps:\n      - id: {x: y}\n        name: 7\n        run: echo\n"
 
-	got := locate.Find([]byte(data), 7)
+	got := locate.Find([]byte(data), 7, 1)
 
 	if got.Job != "a" || got.JobName != "" || got.Step != "" || got.StepName != "7" {
 		t.Errorf("%+v; a name that is a collection names nothing, and a number is its text", got)
@@ -92,7 +92,7 @@ func TestFindDoesNotNameAJobOrStepWhoseNameIsNotText(t *testing.T) {
 func TestFindPlacesNothingOnALineThatAnAliasRepeats(t *testing.T) {
 	data := "x-steps: &steps\n  - run: echo\njobs:\n  a:\n    steps: *steps\n  b:\n    steps:\n      - run: echo b\n"
 
-	repeated, own := locate.Find([]byte(data), 2), locate.Find([]byte(data), 8)
+	repeated, own := locate.Find([]byte(data), 2, 1), locate.Find([]byte(data), 8, 1)
 
 	if repeated != (locate.Location{}) || own.Job != "b" {
 		t.Errorf("repeated line %+v, own line %+v; only the repeated one cannot be placed", repeated, own)

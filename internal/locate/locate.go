@@ -42,9 +42,9 @@ type step struct {
 	start, end int
 }
 
-// Find reads data and locates a 1-based line of it.
-func Find(data []byte, line int) Location {
-	return Parse(data).Find(line)
+// Find reads data and locates a 1-based line and column of it.
+func Find(data []byte, line, column int) Location {
+	return Parse(data).Find(line, column)
 }
 
 // Parse reads a workflow file as YAML. A file that is not one it can read, or that it cannot
@@ -119,16 +119,17 @@ func steps(body *yaml.Node, jobLimit int) []step {
 	return parsed
 }
 
-// Find locates a 1-based line. A line outside every job has no location, and a line in a job but
-// in no step (or in a step that cannot be told from another) has the job alone.
-func (w *Workflow) Find(line int) Location {
-	j, ok := w.jobAt(line)
+// Find locates a 1-based line and column; a column of 0 is one that is not known. A line outside
+// every job has no location, and a line in a job but in no step (or in a step that cannot be told
+// from another) has the job alone.
+func (w *Workflow) Find(line, column int) Location {
+	j, ok := w.jobAt(line, column)
 	if !ok {
 		return Location{}
 	}
 
 	found := Location{Job: j.id, JobName: j.name}
-	if s, ok := w.stepAt(j, line); ok {
+	if s, ok := w.stepAt(j, line, column); ok {
 		found.Step, found.StepName = s.id, s.name
 	}
 
@@ -140,8 +141,8 @@ func (w *Workflow) Find(line int) Location {
 // has that id by its name: an id that is also somebody's name means the job it is the id of. A
 // name that two jobs (or two steps of the job) share names none of them, so the locator has to
 // use the id.
-func (w *Workflow) Within(line int, jobWanted, stepWanted string) bool {
-	j, ok := w.jobAt(line)
+func (w *Workflow) Within(line, column int, jobWanted, stepWanted string) bool {
+	j, ok := w.jobAt(line, column)
 	if !ok || !named(jobWanted, j.id, j.name, w.jobLabels()) {
 		return false
 	}
@@ -149,43 +150,46 @@ func (w *Workflow) Within(line int, jobWanted, stepWanted string) bool {
 		return true
 	}
 
-	s, ok := w.stepAt(j, line)
+	s, ok := w.stepAt(j, line, column)
 
 	return ok && named(stepWanted, s.id, s.name, j.stepLabels())
 }
 
-func (w *Workflow) jobAt(line int) (job, bool) {
+func (w *Workflow) jobAt(line, column int) (job, bool) {
 	for _, j := range w.jobs {
 		if line >= j.start && line <= j.end {
-			return j, !w.repeatedOutside(line, j.start, j.end)
+			return j, !w.repeatedOutside(line, column, j.start, j.end)
 		}
 	}
 
 	return job{}, false
 }
 
-func (w *Workflow) stepAt(j job, line int) (step, bool) {
+func (w *Workflow) stepAt(j job, line, column int) (step, bool) {
 	for _, s := range j.steps {
 		if line >= s.start && line <= s.end {
-			return s, !w.repeatedOutside(line, s.start, s.end)
+			return s, !w.repeatedOutside(line, column, s.start, s.end)
 		}
 	}
 
 	return step{}, false
 }
 
-// repeatedOutside says whether the line is in a node that an alias repeats at a line outside
+// repeatedOutside says whether the place is in a node that an alias repeats at a line outside
 // start to end: what is found there may be about that other place.
-func (w *Workflow) repeatedOutside(line, start, end int) bool {
+func (w *Workflow) repeatedOutside(line, column, start, end int) bool {
 	return slices.ContainsFunc(w.repeats, func(r repeat) bool {
-		return line >= r.start && line <= r.end && slices.ContainsFunc(r.at, func(at int) bool { return at < start || at > end })
+		before := line == r.start && column > 0 && column < r.column
+
+		return line >= r.start && line <= r.end && !before && slices.ContainsFunc(r.at, func(at int) bool { return at < start || at > end })
 	})
 }
 
-// repeat is the lines of an anchored node that aliases repeat, and the lines it is repeated at.
+// repeat is an anchored node that aliases repeat: from the anchor's line and column to its last
+// line, and the lines it is repeated at.
 type repeat struct {
-	start, end int
-	at         []int
+	start, column, end int
+	at                 []int
 }
 
 // repeats reads every anchored node under top, which ends before limit, that an alias repeats.
@@ -207,13 +211,10 @@ func repeats(top *yaml.Node, limit int) []repeat {
 			return
 		}
 		if node.Anchor != "" {
-			// A block collection's anchor may sit on the line of its key, which is not repeated.
-			start := node.Line
-			if node.Style&yaml.FlowStyle == 0 && len(node.Content) > 0 {
-				start = node.Content[0].Line
-			}
+			// The node's position is its anchor's: what is reported on what an alias repeats may
+			// be reported there, while a key before it on the same line is not repeated.
 			anchored = append(anchored, node)
-			spans[node] = repeat{start: start, end: max(start, limit-1)}
+			spans[node] = repeat{start: node.Line, column: node.Column, end: max(node.Line, limit-1)}
 			inside = append(slices.Clone(inside), node)
 		}
 		// A mapping is read in pairs: a key and its value both end where the next key begins.

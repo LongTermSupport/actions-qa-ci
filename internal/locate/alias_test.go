@@ -13,11 +13,14 @@ type place struct {
 	want      bool
 }
 
+// pastTheAnchor is a column to the right of every anchor in these rows.
+const pastTheAnchor = 80
+
 func checkPlaces(t *testing.T, data string, places []place) {
 	t.Helper()
 	workflow := locate.Parse([]byte(data))
 	for _, p := range places {
-		if got := workflow.Within(p.line, p.job, p.step); got != p.want {
+		if got := workflow.Within(p.line, pastTheAnchor, p.job, p.step); got != p.want {
 			t.Errorf("Within(line %d, job %q, step %q) = %v, want %v", p.line, p.job, p.step, got, p.want)
 		}
 	}
@@ -98,8 +101,11 @@ func TestAWholeJobRepeatedLeavesBothKeysPlacedAndItsBodyInNeither(t *testing.T) 
       - run: make
   two: *whole
 `
+	// Line 2 holds the key of one and then the anchor: the key is one's alone.
+	if w := locate.Parse([]byte(jobs)); !w.Within(2, 3, "one", "") || w.Within(2, 8, "one", "") || w.Within(2, 0, "one", "") {
+		t.Error("before the anchor is one's; from the anchor on, or at no known column, is nobody's")
+	}
 	checkPlaces(t, jobs, []place{
-		{2, "one", "", true},
 		{6, "two", "", true},
 		{3, "one", "", false},
 		{5, "one", "", false},
