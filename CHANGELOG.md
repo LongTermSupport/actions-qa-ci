@@ -4,11 +4,12 @@
 
 ### Fixed
 
-- `actionsqaci.scopedRun` now reports a scope step whose answer nothing reads. A workflow can newly
-  fail when it calls `actions-qa scope` without a job output carrying the answer and no job
-  chooses its own work by that step's output: a step with no `id`, an output nothing reads, or an
-  answer captured by the calling script or written to `$GITHUB_ENV`. Give the step an `id` and read
-  `steps.<id>.outputs.scope`.
+- `actionsqaci.scopedRun` now judges each job that calls `actions-qa scope` by itself, and reports
+  one whose answer nothing reads to choose work. A workflow can newly fail when such a job has a
+  step with no `id`, an output nothing reads (even beside another call that is read), a step that
+  only skips documentation by the answer, or an answer captured by the calling script or written
+  only to `$GITHUB_ENV`. Give the step an `id` and let `steps.<id>.outputs.scope` choose the work.
+  An output written again by a later step, or read as `outputs['scope']`, now counts.
 
 ## 0.7.14 — 2026-12-31
 

@@ -139,26 +139,29 @@ func missingGate(top *yaml.Node) (int, bool) {
 	return pr.line, true
 }
 
-// scopeReadFindings reports a gate whose answer no job's work reads: every change then runs the
-// same work, which is the full suite on an ordinary change. A job reads it when the answer chooses
-// work it does (jobReadsScope). A gate none of whose QA jobs reads it passes only when the record
-// declares every one of them indivisible.
+// scopeReadFindings judges each job that runs actions-qa scope by itself, and reports one whose
+// answer no work reads: what that call was asked to narrow then runs in full. The answer is read
+// when it chooses work (jobReadsScope) in the job itself, through the scope step's output, or in
+// a job that needs it, through a job output. A gate none of whose QA jobs reads it also passes
+// when the record declares every one of them indivisible.
 func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, fullRun record.FullRun, report func(int, int, string) error) error {
-	carried := false
-	for _, gate := range gates {
-		carried = carried || gate.consult != ""
-	}
-	if !carried {
-		return ownReadFindings(jobs, gates, report)
-	}
-	for id, gate := range gates {
-		if gate.consult == "" {
-			continue // another gate carries its answer; docsOnlyPush reports this one
-		}
-		if readsScope(jobs, gates, gate.consult) || allIndivisible(jobs, id, gate.consult, file, fullRun) {
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		id := jobs.Content[i].Value
+		gate, isGate := gates[id]
+		if !isGate {
 			continue
 		}
-		message := fmt.Sprintf("job %s decides the scope of the change, but no job's work reads %s beyond skipping documentation, so every change runs the full suite. Let the answer choose the work: pass it to the QA command (env: {SCOPE: ${{ %s }}}, then ./qa --scope \"$SCOPE\"), or run the comprehensive job only when it is 'full'. Printing it, or testing it to print, chooses nothing. A job with no partial form (an install that proves nothing done in part) is declared in fullRun.indivisible in %s with its reason", id, gate.consult, gate.consult, record.Path)
+		body := dotted(jobs.Content[i+1])
+		own, outputs := scopeSteps(body), answerOutputs(id, body)
+		if slices.ContainsFunc(own, func(c string) bool { return jobReadsScope(body, c) }) ||
+			slices.ContainsFunc(outputs, func(c string) bool { return readsScope(jobs, gates, c) }) ||
+			(gate.consult != "" && allIndivisible(jobs, id, gate.consult, file, fullRun)) {
+			continue
+		}
+		message := fmt.Sprintf("job %s runs actions-qa scope, but nothing reads its answer to choose work (skipping documentation alone is no choice), so every change but documentation runs the full suite. Give the step an id and let its output choose the work, in this job (if: steps.<id>.outputs.scope == 'full', or env: {SCOPE: ${{ steps.<id>.outputs.scope }}}) or, through a job output {scope: ${{ steps.<id>.outputs.scope }}}, in the jobs that need this one", id)
+		if gate.consult != "" {
+			message = fmt.Sprintf("job %s decides the scope of the change, but no job's work reads %s beyond skipping documentation, so every change runs the full suite. Let the answer choose the work: pass it to the QA command (env: {SCOPE: ${{ %s }}}, then ./qa --scope \"$SCOPE\"), or run the comprehensive job only when it is 'full'. Printing it, or testing it to print, chooses nothing. A job with no partial form (an install that proves nothing done in part) is declared in fullRun.indivisible in %s with its reason", id, gate.consult, gate.consult, record.Path)
+		}
 		if err := report(gate.key.Line, gate.key.Column, message); err != nil {
 			return err
 		}
@@ -167,40 +170,86 @@ func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, 
 	return nil
 }
 
-// ownReadFindings judges a workflow no gate of which carries its answer to other jobs: a job may
-// measure the change itself and choose its own work by the step's output. Where no job does,
-// nothing reads any answer, whether or not docsOnlyPush looks at the workflow.
-func ownReadFindings(jobs *yaml.Node, gates map[string]docsGate, report func(int, int, string) error) error {
-	for i := 0; i+1 < len(jobs.Content); i += 2 {
-		if _, isGate := gates[jobs.Content[i].Value]; isGate && readsOwnScope(resolve(jobs.Content[i+1])) {
-			return nil
-		}
-	}
-	for id, gate := range gates {
-		message := fmt.Sprintf("job %s runs actions-qa scope, but nothing reads its answer, so every change runs the full suite. Give the step an id and let its output choose the work, in this job (if: steps.<id>.outputs.scope == 'full', or env: {SCOPE: ${{ steps.<id>.outputs.scope }}}) or, through a job output {scope: ${{ steps.<id>.outputs.scope }}}, in the jobs that need this one", id)
-		if err := report(gate.key.Line, gate.key.Column, message); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// readsOwnScope says whether the output of a scope step of the job chooses work the job does.
-func readsOwnScope(body *yaml.Node) bool {
-	_, steps := entry(body, "steps")
-	if steps == nil || steps.Kind != yaml.SequenceNode {
-		return false
-	}
-
-	return slices.ContainsFunc(steps.Content, func(step *yaml.Node) bool {
+// scopeSteps are the expressions that read, in their own job, the output of each of its scope
+// steps that has an id.
+func scopeSteps(body *yaml.Node) []string {
+	var consults []string
+	for _, step := range jobSteps(body) {
 		_, run := entry(step, "run")
 		_, id := entry(step, "id")
+		if run != nil && run.Kind == yaml.ScalarNode && runsGate(run.Value) && id != nil && id.Kind == yaml.ScalarNode && id.Value != "" {
+			consults = append(consults, "steps."+id.Value+".outputs.scope")
+		}
+	}
 
-		return run != nil && run.Kind == yaml.ScalarNode && runsGate(run.Value) &&
-			id != nil && id.Kind == yaml.ScalarNode && id.Value != "" &&
-			jobReadsScope(body, "steps."+id.Value+".outputs.scope")
-	})
+	return consults
+}
+
+// answerOutputs are the expressions that read, from a job that needs this one, each of its job
+// outputs that holds the answer: a scope step's output, or one a later step wrote it into again.
+func answerOutputs(id string, body *yaml.Node) []string {
+	consults := scopeSteps(body)
+	var carried []string // variables a step wrote to $GITHUB_ENV from the answer
+	for _, step := range jobSteps(body) {
+		_, run := entry(step, "run")
+		if run == nil || run.Kind != yaml.ScalarNode {
+			continue
+		}
+		read := scriptReadsScope(run.Value, consults, append(append(envNames(body, consults), envNames(step, consults)...), carried...))
+		carried = append(carried, read.env...)
+		if _, stepID := entry(step, "id"); stepID != nil && stepID.Kind == yaml.ScalarNode && stepID.Value != "" {
+			for _, key := range read.outputs {
+				consults = append(consults, "steps."+stepID.Value+".outputs."+key)
+			}
+		}
+	}
+
+	var outputs []string
+	if _, written := entry(body, "outputs"); written != nil && written.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(written.Content); i += 2 {
+			if mentionsAny(written.Content[i+1], consults) {
+				outputs = append(outputs, "needs."+id+".outputs."+written.Content[i].Value)
+			}
+		}
+	}
+
+	return outputs
+}
+
+// jobSteps are the steps of a job.
+func jobSteps(body *yaml.Node) []*yaml.Node {
+	_, steps := entry(body, "steps")
+	if steps == nil || steps.Kind != yaml.SequenceNode {
+		return nil
+	}
+	out := make([]*yaml.Node, 0, len(steps.Content))
+	for _, step := range steps.Content {
+		out = append(out, resolve(step))
+	}
+
+	return out
+}
+
+// indexedOutput is an output read as an index, outputs['scope'].
+var indexedOutput = regexp.MustCompile(`\boutputs\s*\[\s*'([A-Za-z0-9_-]+)'\s*\]`)
+
+// dotted is a copy of the node with each output read as an index written as a property, as GitHub
+// reads the two alike.
+func dotted(node *yaml.Node) *yaml.Node {
+	node = resolve(node)
+	if node == nil {
+		return nil
+	}
+	copied := *node
+	if copied.Kind == yaml.ScalarNode {
+		copied.Value = indexedOutput.ReplaceAllString(copied.Value, "outputs.$1")
+	}
+	copied.Content = make([]*yaml.Node, len(node.Content))
+	for i, child := range node.Content {
+		copied.Content[i] = dotted(child)
+	}
+
+	return &copied
 }
 
 func readsScope(jobs *yaml.Node, gates map[string]docsGate, consult string) bool {
