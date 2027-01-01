@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.1 — 2027-01-01
+
 ### Fixed
 
 - An exception naming a `job`, `jobs` or `step` now works in a workflow that holds a YAML alias.
