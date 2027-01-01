@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- An `actionsqaci.arm64Runner` exception may list the jobs it excuses, `jobs: [a, b]`, in place of
+  one entry for each. Each id that excuses nothing is reported as stale.
+
 ### Fixed
 
 - `actionsqaci.scopedRun` now judges each job that calls `actions-qa scope` by itself, and reports
@@ -10,8 +15,8 @@
   only skips documentation by the answer, or an answer captured by the calling script or written
   only to `$GITHUB_ENV`. Give the step an `id` and let `steps.<id>.outputs.scope` choose the work.
   An output written again by a later step, or read as `outputs['scope']`, now counts. A gate job
-  read only by its own steps, while the jobs that need it only skip documentation, is still
-  reported.
+  with an answer output that other jobs need is still reported when none of them chooses by it,
+  whatever its own steps read.
 
 ## 0.7.14 — 2026-12-31
 

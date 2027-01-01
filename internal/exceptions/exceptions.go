@@ -6,6 +6,7 @@ package exceptions
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
@@ -20,6 +21,16 @@ import (
 type Result struct {
 	Findings []finding.Finding
 	Matched  []bool
+	// Idle are the jobs of the exceptions that list several which matched no finding, in the
+	// order written.
+	Idle []IdleJob
+}
+
+// IdleJob is one job an exception lists that excused nothing.
+type IdleJob struct {
+	// Exception is the index of the exception in the record.
+	Exception int
+	Job       string
 }
 
 // Apply marks the findings an exception covers. read returns the content of a repository file;
@@ -30,6 +41,7 @@ type Result struct {
 func Apply(rec *record.Record, findings []finding.Finding, read func(path string) ([]byte, error)) (Result, error) {
 	result := Result{Findings: make([]finding.Finding, 0, len(findings)), Matched: make([]bool, len(rec.Exceptions))}
 	workflows := map[string]*locate.Workflow{}
+	used := map[IdleJob]bool{}
 
 	workflow := func(path string) (*locate.Workflow, error) {
 		parsed, cached := workflows[path]
@@ -50,12 +62,18 @@ func Apply(rec *record.Record, findings []finding.Finding, read func(path string
 			if e.ID != f.ID || (e.Path != "" && e.Path != f.Path) {
 				continue
 			}
-			if e.Job != "" || e.Step != "" {
+			if e.Job != "" || e.Step != "" || len(e.Jobs) > 0 {
 				placed, err := workflow(f.Path)
 				if err != nil {
 					return Result{}, err
 				}
-				if !placed.Within(f.Line, e.Job, e.Step) {
+				if len(e.Jobs) > 0 {
+					job := placed.Find(f.Line).Job
+					if !slices.Contains(e.Jobs, job) {
+						continue
+					}
+					used[IdleJob{i, job}] = true
+				} else if !placed.Within(f.Line, e.Job, e.Step) {
 					continue
 				}
 			}
@@ -68,8 +86,39 @@ func Apply(rec *record.Record, findings []finding.Finding, read func(path string
 		}
 		result.Findings = append(result.Findings, f)
 	}
+	for i, e := range rec.Exceptions {
+		for _, job := range e.Jobs {
+			if !used[IdleJob{i, job}] {
+				result.Idle = append(result.Idle, IdleJob{i, job})
+			}
+		}
+	}
 
 	return result, nil
+}
+
+// StaleJobs is a finding for each job an exception lists that excused nothing.
+func StaleJobs(rec *record.Record, idle []IdleJob) []finding.Finding {
+	var stale []finding.Finding
+	for _, one := range idle {
+		e := rec.Exceptions[one.Exception]
+		stale = append(stale, staleFinding(e, fmt.Sprintf("exception %d (%s, in %s, job %s of its jobs) matched no finding; remove the job from the list", one.Exception+1, e.ID, e.Path, one.Job)))
+	}
+
+	return stale
+}
+
+func staleFinding(e record.Exception, message string) finding.Finding {
+	return finding.Finding{
+		ID:       firstparty.StaleException,
+		Tool:     firstparty.Tool,
+		Path:     record.Path,
+		Line:     max(e.Line, 1),
+		Col:      1,
+		Severity: finding.SeverityError,
+		Message:  message,
+		DocPath:  registry.DocPath(firstparty.StaleException),
+	}
 }
 
 // Stale is a finding for each exception that matched nothing, so that the record cannot
@@ -78,19 +127,11 @@ func Stale(rec *record.Record, matched []bool) []finding.Finding {
 	var stale []finding.Finding
 
 	for i, e := range rec.Exceptions {
-		if i < len(matched) && matched[i] {
+		// An exception that lists jobs is judged job by job (StaleJobs).
+		if i < len(matched) && matched[i] || len(e.Jobs) > 0 {
 			continue
 		}
-		stale = append(stale, finding.Finding{
-			ID:       firstparty.StaleException,
-			Tool:     firstparty.Tool,
-			Path:     record.Path,
-			Line:     max(e.Line, 1),
-			Col:      1,
-			Severity: finding.SeverityError,
-			Message:  fmt.Sprintf("exception %d (%s) matched no finding; remove it", i+1, describe(e)),
-			DocPath:  registry.DocPath(firstparty.StaleException),
-		})
+		stale = append(stale, staleFinding(e, fmt.Sprintf("exception %d (%s) matched no finding; remove it", i+1, describe(e))))
 	}
 
 	return stale
