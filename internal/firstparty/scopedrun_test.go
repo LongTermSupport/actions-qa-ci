@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
 	"github.com/LongTermSupport/actions-qa-ci/internal/record"
 )
@@ -227,9 +229,12 @@ func TestAScopeStepInEachJobWhoseAnswerTheJobReadsIsAccepted(t *testing.T) {
 	}
 }
 
+// carried is the job output that holds the answer of a job's scope step, written after its steps.
+const carried = "    outputs:\n      scope: ${{ steps.gate.outputs.scope }}\n"
+
 // gate is a job that carries its scope step's answer in a job output.
 func gate(id string) string {
-	return ownGate(id) + "    outputs:\n      scope: ${{ steps.gate.outputs.scope }}\n"
+	return ownGate(id) + carried
 }
 
 // work is a job that needs a gate and runs the script, given the gate's answer.
@@ -261,14 +266,43 @@ func TestOneReadScopeAnswerExcusesNoOtherCall(t *testing.T) {
 func TestAScopeAnswerIsFollowedHoweverItIsPassedOn(t *testing.T) {
 	const again = "      - id: again\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo \"scope=$SCOPE\" >> \"$GITHUB_OUTPUT\"\n"
 	cases := map[string]string{
-		"an own read beside an unread job output": gate("a") + readsOwn,
+		"an own read beside an unread job output": ownGate("a") + readsOwn + carried,
 		"written again by a later step":           ownGate("scope") + again + "    outputs:\n      scope: ${{ steps.again.outputs.scope }}\n" + work("test", "scope", "make test \"$SCOPE\""),
 		"an own output written as an index":       ownGate("a") + "      - if: steps.gate.outputs['scope'] == 'full'\n        run: make all\n",
 		"a job output written from an index":      ownGate("scope") + "    outputs:\n      scope: ${{ steps.gate.outputs['scope'] }}\n" + work("test", "scope", "make test \"$SCOPE\""),
 	}
 	for name, jobs := range cases {
+		parses(t, name, ownScope+jobs)
 		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + jobs}); len(got) != 0 {
 			t.Errorf("%s: findings %v, want none", name, got)
+		}
+	}
+}
+
+// parses fails the test on a fixture that is not YAML: the rule reads nothing from one, so a row
+// that expects no finding would prove nothing.
+func parses(t *testing.T, name, text string) {
+	t.Helper()
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &document); err != nil {
+		t.Fatalf("%s: the fixture is not YAML: %v", name, err)
+	}
+}
+
+// Where other jobs are scoped by a gate, its own step reading the answer does not speak for them:
+// one of them has to choose its work by it.
+func TestAGateReadOnlyByItselfDoesNotExcuseTheJobsItScopes(t *testing.T) {
+	skipsOnly := "  test:\n    needs: scope\n    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+	own := map[string]string{
+		"a step that runs on a full scope": readsOwn,
+		"a script that uses the scope":     "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: make report SCOPE=\"$SCOPE\"\n",
+	}
+	for name, step := range own {
+		text := ownScope + ownGate("scope") + step + carried + skipsOnly
+		parses(t, name, text)
+		got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text})
+		if len(got) != 1 || !strings.Contains(got[0].Message, "job scope ") {
+			t.Errorf("%s: findings %v, want one, for job scope", name, got)
 		}
 	}
 }
