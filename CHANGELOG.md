@@ -9,7 +9,9 @@
   step with no `id`, an output nothing reads (even beside another call that is read), a step that
   only skips documentation by the answer, or an answer captured by the calling script or written
   only to `$GITHUB_ENV`. Give the step an `id` and let `steps.<id>.outputs.scope` choose the work.
-  An output written again by a later step, or read as `outputs['scope']`, now counts.
+  An output written again by a later step, or read as `outputs['scope']`, now counts. A gate job
+  read only by its own steps, while the jobs that need it only skip documentation, is still
+  reported.
 
 ## 0.7.14 — 2026-12-31
 

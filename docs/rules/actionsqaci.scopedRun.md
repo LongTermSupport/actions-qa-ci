@@ -46,8 +46,10 @@ holds it to the standard:
   every change (below).
 - **Every call's answer is read.** Each job that calls `actions-qa scope` is judged by itself:
   its own work chooses by `steps.<id>.outputs.scope`, or a job that needs it chooses by a job
-  output carrying it. One whose answer nothing reads is reported at the job. An answer captured
-  by the calling script, or written only to `$GITHUB_ENV`, is not followed.
+  output carrying it. Where other jobs skip documentation by the job's output, its own reading
+  is not enough: one of them has to choose by it (or all are declared indivisible). One whose
+  answer nothing reads is reported at the job. An answer captured by the calling script, or
+  written only to `$GITHUB_ENV`, is not followed.
 - **It runs in scope.** Some job's work is chosen by the scope beyond skipping documentation, or
   every job the gate scopes is declared indivisible (below). The scope chooses work when:
   - it is passed to a called workflow or an action (`with`), or given, in the step's own `env`, to

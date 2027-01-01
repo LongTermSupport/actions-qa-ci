@@ -153,7 +153,9 @@ func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, 
 		}
 		body := dotted(jobs.Content[i+1])
 		own, outputs := scopeSteps(body), answerOutputs(id, body)
-		if slices.ContainsFunc(own, func(c string) bool { return jobReadsScope(body, c) }) ||
+		// Where other jobs skip on the answer, the gate's own reading does not speak for them.
+		scoped := slices.ContainsFunc(outputs, func(c string) bool { return len(qaJobs(jobs, id, c)) > 0 })
+		if !scoped && slices.ContainsFunc(own, func(c string) bool { return jobReadsScope(body, c) }) ||
 			slices.ContainsFunc(outputs, func(c string) bool { return readsScope(jobs, gates, c) }) ||
 			(gate.consult != "" && allIndivisible(jobs, id, gate.consult, file, fullRun)) {
 			continue
