@@ -26,8 +26,8 @@ func TestAnAnchorThatContainsItselfEndsInItsVerdictOrItsError(t *testing.T) {
 	const head = "on: [push, pull_request]\npermissions: {}\njobs:\n  one:\n"
 	const run = "    steps:\n      - run: \"true\"\n"
 	const action = "name: a\ndescription: d\nruns:\n  using: composite\n  steps: "
-	// A workflow's self-containing node is reported where it is; the action's is an error that
-	// names the step, from the lane that cannot read it.
+	// A self-containing node is reported where it is; the action's by the lane that reads its
+	// steps, as a step that is not a mapping.
 	found := func(at string) string {
 		return workflowPath + ":" + at + " actionsqaci.actionlint.syntax-check recursive alias \"a\" is found"
 	}
@@ -44,7 +44,7 @@ func TestAnAnchorThatContainsItselfEndsInItsVerdictOrItsError(t *testing.T) {
 		{"in the matrix", workflowPath, head + "    runs-on: ubuntu-24.04\n    strategy:\n      matrix:\n        include: &a [*a]\n" + run, cli.ExitFindings, found("8:22")},
 		{"in job outputs", workflowPath, head + "    runs-on: ubuntu-24.04\n    outputs: &a {x: *a}\n" + run, cli.ExitFindings, found("6:21")},
 		{"in on", workflowPath, "on: &a {push: *a}\npermissions: {}\njobs:\n  one:\n    runs-on: ubuntu-24.04\n" + run, cli.ExitFindings, found("1:15")},
-		{"in an action", "action.yml", action + "&a [*a]\n", cli.ExitToolchainFault, "cannot read the steps of the action action.yml: the step at line 5 is not a mapping"},
+		{"in an action", "action.yml", action + "&a [*a]\n", cli.ExitFindings, "action.yml:5:14 actionsqaci.actionlint.syntax-check the step is not a mapping"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
