@@ -6,7 +6,9 @@
 
 - A composite action whose `runs`, `steps`, step, `run` or `shell` is of the wrong type is now an
   `actionsqaci.actionlint.syntax-check` finding (exit 1) where it is wrong, and its other steps are
-  still checked. Before, the whole run ended with exit 3 as though the toolchain had failed.
+  still checked. Before, the whole run ended with exit 3 as though the toolchain had failed. As a
+  finding it can be excepted: a `syntax-check` exception covering an `action.yml` now silences what
+  exit 3 could not.
 
 ## 0.8.1 — 2027-01-01
 

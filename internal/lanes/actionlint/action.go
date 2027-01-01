@@ -155,7 +155,7 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 	if err := document.Decode(&action); err != nil {
 		return nil, []fault{faultAt(document.Content[0], "the action cannot be read: "+err.Error())}
 	}
-	if action.Runs.Kind == 0 || action.Runs.ShortTag() == "!!null" {
+	if action.Runs.Kind == 0 || isNull(followed(&action.Runs)) {
 		return nil, nil
 	}
 	var runs struct {
@@ -166,7 +166,7 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 		return nil, []fault{faultAt(&action.Runs, "runs cannot be read: "+err.Error())}
 	}
 	list := followed(&runs.Steps)
-	if list.Kind != 0 && list.ShortTag() != "!!null" && list.Kind != yaml.SequenceNode {
+	if list.Kind != 0 && !isNull(list) && list.Kind != yaml.SequenceNode {
 		return nil, []fault{faultAt(&runs.Steps, "steps is not a sequence")}
 	}
 	if !strings.EqualFold(runs.Using, "composite") {
@@ -214,6 +214,11 @@ func readStep(node *yaml.Node) (scriptStep, *fault) {
 	}
 
 	return step, nil
+}
+
+// isNull says whether a node is nothing. A null tag on a collection does not empty it.
+func isNull(node *yaml.Node) bool {
+	return node.Kind == yaml.ScalarNode && node.ShortTag() == "!!null"
 }
 
 // followed is the node an alias stands for, and any other node itself.
