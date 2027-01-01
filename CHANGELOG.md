@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.2 — 2027-01-01
+
 ### Fixed
 
 - A composite action whose `runs`, `steps`, step, `run` or `shell` is of the wrong type is now an
