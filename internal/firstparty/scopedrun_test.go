@@ -429,6 +429,18 @@ func TestABracketThatClosesNothingKeepsTheSubstitutionOpen(t *testing.T) {
 		"a substitution closed before the call":  {`answer=$(echo "(" ); ` + call, 1},
 		"an esac whose case is not seen":         {`answer=$(if case "$E" in (push) true ;; (*) false ;; esac; then echo 1; fi); ` + call, 1},
 		"a case closed straight after a pattern": {`answer=$(case "$E" in a) esac); ` + call, 1},
+		// A case inside a subshell: its patterns close neither the subshell nor the substitution.
+		"a case in a subshell":                   {`answer=$( (case "$E" in a) :;; b) :;; esac); ` + call + `)`, 0},
+		"a case in a subshell closed before it":  {`answer=$( (case "$E" in a) :;; b) :;; esac) ); ` + call, 1},
+		"a pattern in brackets closed before it": {`answer=$(case "$E" in (a) :;; (b) :;; esac); ` + call, 1},
+		// An esac closes its case wherever the shell takes it for one.
+		"an esac straight after in":         {`answer=$(case "$E" in esac); ` + call, 1},
+		"an esac after a closing brace":     {`answer=$(case "$E" in *) { :; } esac); ` + call, 1},
+		"an esac after fi":                  {`answer=$(case "$E" in *) if true; then :; fi esac); ` + call, 1},
+		"an esac after done":                {`answer=$(case "$E" in *) while false; do :; done esac); ` + call, 1},
+		"an esac after an inner esac":       {`answer=$(case "$E" in *) case "$F" in *) :;; esac esac); ` + call, 1},
+		"the word esac handed to a command": {`answer=$(case "$E" in a) echo esac >&2 ;; b) ` + call + ` ;; esac)`, 0},
+		"a variable before the word esac":   {`answer=$(case "$E" in a) echo ${E} esac >&2 ;; b) ` + call + ` ;; esac)`, 0},
 	}
 	for name, c := range cases {
 		text := ownScope + fmt.Sprintf(job, c.line) + reader
