@@ -51,7 +51,7 @@ func TestAnActionWithNoShellToCheckIsNamedAsNotAnalysed(t *testing.T) {
 
 			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck,inlineSuppression", "--format", "agent")
 
-			if got.code != cli.ExitOK || !strings.Contains(got.stderr, "no lane in this build analyses action.yml") || strings.Contains(got.stderr, "only the shell") {
+			if got.code != cli.ExitOK || !strings.Contains(got.stderr, "no lane in this build analyses action.yml") || strings.Contains(got.stderr, "only the scripts") {
 				t.Errorf("exit = %d; stderr %q", got.code, got.stderr)
 			}
 		})
@@ -358,8 +358,8 @@ func TestShellInACompositeActionIsCheckedByShellCheck(t *testing.T) {
 			if code != cli.ExitFindings || !strings.Contains(stdout, path+":6") || !strings.Contains(stdout, "actionsqaci.shellcheck.SC2115") || !strings.HasSuffix(stdout, "1 finding\n") {
 				t.Errorf("exit = %d, want %d and one SC2115 at line 6; stdout %q, stderr %q", code, cli.ExitFindings, stdout, stderr)
 			}
-			if !strings.Contains(stderr, "only the shell in run: steps is checked in "+path) {
-				t.Errorf("stderr %q; an action of which only the shell is checked must be named", stderr)
+			if !strings.Contains(stderr, "only the scripts are checked in "+path) {
+				t.Errorf("stderr %q; an action of which only the scripts are checked must be named", stderr)
 			}
 		})
 	}
