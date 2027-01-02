@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	upstream "github.com/rhysd/actionlint"
 	"go.yaml.in/yaml/v4"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
