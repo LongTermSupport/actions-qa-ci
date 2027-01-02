@@ -114,8 +114,8 @@ func LintAction(path string) (found []finding.Finding, err error) {
 }
 
 // ChecksShell says whether the lane has something to say about the file at a repository-relative
-// path: a composite action with a script ShellCheck reads or one that holds an expression, or with
-// a part that cannot be read. A file that cannot be opened has neither: the lane reports that.
+// path: a composite action with a script ShellCheck reads, one that holds an expression or one
+// handed to actions/github-script, or with a part that cannot be read. A file that cannot be opened has neither: the lane reports that.
 func ChecksShell(path string) bool {
 	data, err := os.ReadFile(filepath.FromSlash(path))
 	if err != nil {
@@ -140,10 +140,11 @@ func isPosixShell(shell string) bool {
 type fault struct {
 	line, column int
 	message      string
+	valueLine    int // where the value at fault begins, if that is not the node the fault is at
 }
 
 func faultAt(node *yaml.Node, message string) fault {
-	return fault{node.Line, node.Column, message}
+	return fault{line: node.Line, column: node.Column, message: message}
 }
 
 // finding is the fault in the file at path as a syntax-check finding.
@@ -284,7 +285,10 @@ func githubScriptOf(step *yaml.Node) (*scriptInput, []fault) {
 			continue
 		}
 		if value.Kind != yaml.ScalarNode {
-			return nil, []fault{faultAt(key, "the script of the step is not a string")}
+			unread := faultAt(key, "the script of the step is not a string")
+			unread.valueLine = with.Content[i+1].Line
+
+			return nil, []fault{unread}
 		}
 
 		return &scriptInput{key, value}, nil

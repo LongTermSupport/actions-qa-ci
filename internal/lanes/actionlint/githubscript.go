@@ -49,7 +49,10 @@ func withOtherCaseGithubScripts(path string, found []finding.Finding) ([]finding
 			}
 			script, faults := githubScriptOf(step)
 			for _, unread := range faults {
-				if slices.ContainsFunc(found, func(f finding.Finding) bool { return f.ID == ID(syntaxKind) && f.Line == unread.line }) {
+				// actionlint places its own at the value, which may begin below the key.
+				if slices.ContainsFunc(found, func(f finding.Finding) bool {
+					return f.ID == ID(syntaxKind) && (f.Line == unread.line || f.Line == unread.valueLine)
+				}) {
 					continue
 				}
 				f, err := unread.finding(path)
