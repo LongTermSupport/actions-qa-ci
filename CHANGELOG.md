@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.5 — 2027-01-02
+
 ### Changed
 
 - Breaking: `actionsqaci.scopedRun` can newly fail. Each scope step of a job is judged by itself; a
