@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.eventConcurrencyKey` no longer reports the group of a job that cannot run both for a
+  pull request and for a push off the default branch: one that needs a skipped job, or whose `if:`
+  rules one of the two out (`!= 'pull_request'`, a tag, another event, `main` or `master`). Nor does
+  it read two groups as shared where `github.workflow_ref`, `github.workflow_sha`,
+  `github.event.action`, `github.event.compare` or `github.event.pusher` keeps them apart.
+
 ## 0.8.3 — 2027-01-01
 
 ### Changed

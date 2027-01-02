@@ -54,7 +54,7 @@ func TriggerRules(known func(id string) bool) []registry.Rule {
 		Check:   CheckPushConcurrency,
 	}, {
 		ID:      EventConcurrencyKey,
-		Summary: "A workflow that a branch push and a pull request both start, and that can cancel a run in progress, gives the two one concurrency group for a branch, and none where a job skips pushes off the default branch",
+		Summary: "A workflow that a branch push and a pull request both start gives the two one concurrency group for a branch where it can cancel a run in progress, and none where a job skips pushes off the default branch",
 		Check:   CheckEventConcurrencyKey,
 	}, {
 		ID:      WorkflowRunFanout,

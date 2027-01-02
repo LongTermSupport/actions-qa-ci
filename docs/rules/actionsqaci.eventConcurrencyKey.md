@@ -13,8 +13,9 @@ read as `github.ref`, not evaluated (`dbf.json`,
 written after them (it is never reached), a group that still uses
 `github.ref`, `github.ref_name`, `github.head_ref`, `github.base_ref`, `github.event_name`,
 `github.event.pull_request`, `github.event.number`, `github.event.ref`, `github.sha`,
-`github.run_id`, `github.run_number`, `github.event.after` or `github.event.head_commit` is reported, at the
-workflow's `concurrency` or a job's. A job whose `if` names `push` or `pull_request` alone, with
+`github.run_id`, `github.run_number`, `github.workflow_ref`, `github.workflow_sha`,
+`github.event.after`, `github.event.head_commit`, `github.event.action`, `github.event.compare` or
+`github.event.pusher` is reported, at the workflow's `concurrency` or a job's. A job whose `if` names `push` or `pull_request` alone, with
 no `||` and no negation, is not judged. Where a push can start on the default branch (`main`, or
 `master` where a `branches` filter names it), a group built from a per-run value is left to
 `actionsqaci.pushConcurrency` where that rule reads it: the workflow's, or a job's when the
@@ -29,8 +30,9 @@ compared with `==` to the default branch (`github.event.repository.default_branc
 `master`). The one fix is to list only the default branch under `push: branches`.
 
 The workflow's group is judged, and a job's where the job can run both for a pull request and for a
-push off the default branch: not a job that skips such a push, nor one whose `if:` requires the
-default branch.
+push off the default branch. It cannot where every arm of its `if:` requires, for one of the two,
+the default branch, a tag (`startsWith(github.ref, 'refs/tags/…')`) or another `github.event_name`,
+or where it needs such a job and its `if:` holds no status function.
 
 Only `main` and `master` are taken to be the default branch. A repository with another one lists it
 correctly and is still reported: it takes an exception for this identifier and the workflow's
