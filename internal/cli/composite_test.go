@@ -358,6 +358,31 @@ func TestShellcheckIsNeededOnlyForAnActionWithARunStep(t *testing.T) {
 	}
 }
 
+// A script that is not a string is one fault, however the action's name is written.
+func TestAWorkflowsScriptThatIsNotAStringIsReportedOnce(t *testing.T) {
+	const sha = "@60a0d83039c74a4aee543508d2ffcb1c3799cdea"
+	for name, script := range map[string]string{
+		"a list on the key's line":     " [a, b]\n",
+		"a list on the lines after":    "\n            - a\n            - b\n",
+		"a mapping on the lines after": "\n            a: b\n",
+	} {
+		for _, action := range []string{"actions/github-script", "Actions/GitHub-Script"} {
+			t.Run(action+", "+name, func(t *testing.T) {
+				t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+				text := "on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: " + action + sha +
+					"\n        with:\n          script:" + script
+				repository(t, map[string]string{workflowPath: text})
+
+				got := runWith(t, realEnv(t, nil), "check", "-t", "actionlint", "--format", "agent")
+
+				if got.code != cli.ExitFindings || !strings.Contains(got.stdout, "actionsqaci.actionlint.syntax-check") || !strings.HasSuffix(got.stdout, "1 finding\n") {
+					t.Errorf("exit = %d, want %d with one syntax-check finding; stdout %q, stderr %q", got.code, cli.ExitFindings, got.stdout, got.stderr)
+				}
+			})
+		}
+	}
+}
+
 // GitHub reads an action's name in any case, so a workflow's github-script script is judged however
 // the action is written, and once.
 func TestAWorkflowsGithubScriptIsJudgedInAnyCaseOfTheActionsName(t *testing.T) {
