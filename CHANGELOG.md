@@ -5,7 +5,8 @@
 ### Changed
 
 - Breaking: a composite action whose `uses`, `with`, `script`, `run` or `shell` key is written as a
-  YAML alias is now read through it, so what was passed over can be a finding.
+  YAML alias is now read through it, so what was passed over can be a finding. So are such keys, and
+  `jobs` and `steps`, in a workflow step that names `actions/github-script` in another case.
 - Breaking: `actionsqaci.scopedRun` now closes a `case` at an `esac` that follows `in`, `}`, `fi`,
   `done` or another `esac`, so a variable set outside the substitution that holds
   `actions-qa scope` is no longer taken for its answer.
