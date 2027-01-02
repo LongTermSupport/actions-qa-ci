@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Changed
+
+- Breaking: a composite action whose `uses`, `with`, `script`, `run` or `shell` key is written as a
+  YAML alias is now read through it, so what was passed over can be a finding.
+- Breaking: `actionsqaci.scopedRun` now closes a `case` at an `esac` that follows `in`, `}`, `fi`,
+  `done` or another `esac`, so a variable set outside the substitution that holds
+  `actions-qa scope` is no longer taken for its answer.
+
+### Fixed
+
+- `actionsqaci.scopedRun` no longer ends a command substitution early at a `case` inside a subshell.
+- A `${{` inside a string literal of an expression in a composite action is no longer judged as an
+  expression of its own.
+- The script column in an untrusted-input message counts characters, not bytes.
+
 ## 0.8.10 — 2027-01-02
 
 ### Changed

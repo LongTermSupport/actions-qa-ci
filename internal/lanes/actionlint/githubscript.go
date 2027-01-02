@@ -82,7 +82,7 @@ func member(mapping *yaml.Node, key string) *yaml.Node {
 		return nil
 	}
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == key {
+		if followed(mapping.Content[i]).Value == key {
 			return followed(mapping.Content[i+1])
 		}
 	}

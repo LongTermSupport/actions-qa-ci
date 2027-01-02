@@ -230,8 +230,13 @@ var (
 	// quotedText matches an escaped character or a quoted string, whose brackets open and close
 	// nothing.
 	quotedText = regexp.MustCompile(`\\.|'[^']*'|"(?:\\.|[^"\\])*"`)
-	// caseWord matches the words that open and close a case, each where a command can start.
-	caseWord = regexp.MustCompile(`(?:^|[;&|(){]|\b(?:then|do|else)\s)\s*(?:(case)\s+[^\s;]+\s+in\b|(esac)\b)`)
+	// caseWord matches the word that opens a case, where a command can start.
+	caseWord = regexp.MustCompile(`(?:^|[;&|(){]|\b(?:then|do|else)\s)\s*(case)\s+[^\s;]+\s+in\b`)
+	esacWord = regexp.MustCompile(`\besac\b`)
+	// beforeEsac matches what stands before an esac that closes a case: where a command can
+	// start, after the in of a case with no arm, or after the word that closes a compound
+	// command.
+	beforeEsac = regexp.MustCompile(`(?:^|[;&|()]|\{\s|(?:^|[\s;&])\}|\b(?:then|do|else|in)\s|(?:^|[;&|])\s*(?:fi|done|esac))\s*$`)
 )
 
 // open says whether a substitution is still open after the text that follows its bracket. A
@@ -241,22 +246,23 @@ func open(text string) bool {
 	text = quotedText.ReplaceAllString(text, "x")
 	opens, closes := map[int]bool{}, map[int]bool{}
 	for _, m := range caseWord.FindAllStringSubmatchIndex(text, -1) {
-		if m[2] >= 0 {
-			opens[m[2]] = true
-		} else {
-			closes[m[4]] = true
-		}
+		opens[m[2]] = true
 	}
-	depth, cases := 1, 0
+	for _, m := range esacWord.FindAllStringIndex(text, -1) {
+		closes[m[0]] = beforeEsac.MatchString(text[:m[0]])
+	}
+	depth := 1
+	var cases []int // the depth each case still open was opened at
 	for i, r := range text {
 		switch {
 		case opens[i]:
-			cases++
-		case closes[i] && cases > 0: // an esac whose case was not seen closes none
-			cases--
+			cases = append(cases, depth)
+		case closes[i] && len(cases) > 0: // an esac whose case was not seen closes none
+			cases = cases[:len(cases)-1]
 		case r == '(':
 			depth++
-		case r == ')' && (depth > 1 || cases == 0):
+		// At the depth its case was opened at, a ")" ends a pattern.
+		case r == ')' && (len(cases) == 0 || depth > cases[len(cases)-1]):
 			depth--
 		}
 		if depth == 0 {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	upstream "github.com/rhysd/actionlint"
 
@@ -37,10 +38,13 @@ func untrustedInScript(path string, step scriptStep) ([]finding.Finding, error) 
 		at += from
 		from = at + len(opening)
 
-		node, parseErr := upstream.NewExprParser().Parse(upstream.NewExprLexer(script[from:]))
+		lexer := upstream.NewExprLexer(script[from:])
+		node, parseErr := upstream.NewExprParser().Parse(lexer)
 		if parseErr != nil {
 			continue
 		}
+		// What the expression holds is its own: an opening in a string literal begins nothing.
+		from += lexer.Offset()
 		_, errs := upstream.NewExprSemanticsChecker(true, nil).Check(node)
 		var said []string
 		for _, e := range errs {
@@ -50,7 +54,7 @@ func untrustedInScript(path string, step scriptStep) ([]finding.Finding, error) 
 		}
 		slices.Sort(said)
 		before := script[:at]
-		line, column := strings.Count(before, "\n")+1, at-strings.LastIndex(before, "\n")
+		line, column := strings.Count(before, "\n")+1, utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])+1
 		for _, text := range slices.Compact(said) {
 			message := fmt.Sprintf("%s (script line %d, column %d)", text, line, column)
 			converted, err := Convert(path, []*upstream.Error{{Message: message, Line: step.line, Column: step.column, Kind: expressionKind}})

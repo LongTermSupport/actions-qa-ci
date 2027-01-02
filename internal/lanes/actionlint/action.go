@@ -234,15 +234,16 @@ func readStep(node *yaml.Node) (scriptStep, []fault) {
 	}
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		key, value := mapping.Content[i], followed(mapping.Content[i+1])
-		if key.Value != "run" && key.Value != "shell" {
+		name := followed(key).Value // a key may be written as an alias of a key
+		if name != "run" && name != "shell" {
 			continue
 		}
 		if value.Kind != yaml.ScalarNode {
-			faults = append(faults, faultAt(key, fmt.Sprintf("the %s of the step is not a string", key.Value)))
+			faults = append(faults, faultAt(key, fmt.Sprintf("the %s of the step is not a string", name)))
 
 			continue
 		}
-		if key.Value == "shell" {
+		if name == "shell" {
 			step.Shell = value.Value
 		} else if value.ShortTag() != "!!null" {
 			step.Run, step.line, step.column = value.Value, key.Line, key.Column
@@ -268,7 +269,7 @@ const githubScriptAction = "actions/github-script@"
 func githubScriptOf(step *yaml.Node) (*scriptInput, []fault) {
 	var uses, with *yaml.Node
 	for i := 0; i+1 < len(step.Content); i += 2 {
-		switch step.Content[i].Value {
+		switch followed(step.Content[i]).Value {
 		case "uses":
 			uses = followed(step.Content[i+1])
 		case "with":
@@ -281,7 +282,7 @@ func githubScriptOf(step *yaml.Node) (*scriptInput, []fault) {
 	}
 	for i := 0; i+1 < len(with.Content); i += 2 {
 		key, value := with.Content[i], followed(with.Content[i+1])
-		if !strings.EqualFold(key.Value, "script") {
+		if !strings.EqualFold(followed(key).Value, "script") {
 			continue
 		}
 		if value.Kind != yaml.ScalarNode {
