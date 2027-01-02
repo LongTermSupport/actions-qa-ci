@@ -252,10 +252,22 @@ func gone(t *testing.T, pid int) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The state is the field after the command name, which is in parentheses.
-	afterName := string(stat[strings.LastIndex(string(stat), ")")+2:])
+	return ended(string(stat))
+}
 
-	return strings.HasPrefix(afterName, "Z")
+// ended says whether the text of /proc/<pid>/stat is that of a process that has ended.
+func ended(stat string) bool {
+	// The state is the field after the command name, which is in parentheses.
+	return strings.HasPrefix(stat[strings.LastIndex(stat, ")")+2:], "Z")
+}
+
+// A zombie passes through the dead state as it is reaped, and is no more running there.
+func TestAProcessBeingReapedHasEnded(t *testing.T) {
+	for state, want := range map[string]bool{"R": false, "S": false, "D": false, "T": false, "Z": true, "X": true, "x": true} {
+		if got := ended("7 (a) name) " + state + " 1 7"); got != want {
+			t.Errorf("state %s: ended = %v, want %v", state, got, want)
+		}
+	}
 }
 
 func TestAProcessTheLaneProcessLeftBehindDiesWithIt(t *testing.T) {
