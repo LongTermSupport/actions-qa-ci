@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.10 — 2027-01-02
+
 ### Changed
 
 - Breaking: a workflow that writes input anyone can choose into the `script` of
