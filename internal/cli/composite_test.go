@@ -175,6 +175,63 @@ func TestAStepWithAnUnreadableShellStillHasItsScriptChecked(t *testing.T) {
 	}
 }
 
+// oneStepAction is a composite action with one step: its script, and what else the step states.
+func oneStepAction(script, rest string) string {
+	return "name: a\ndescription: d\ninputs:\n  title:\n    description: t\nruns:\n  using: composite\n  steps:\n    - run: " + script + "\n" + rest
+}
+
+// Untrusted input written into a composite action's script runs as code there, as it does in a
+// workflow's step.
+func TestUntrustedInputInACompositeActionsScriptIsAFinding(t *testing.T) {
+	const bash = "      shell: bash\n"
+	for name, text := range map[string]string{
+		"an issue's title":        oneStepAction(`echo "${{ github.event.issue.title }}"`, bash),
+		"the head ref":            oneStepAction(`echo "${{ github.head_ref }}"`, bash),
+		"in another shell":        oneStepAction(`Write-Output "${{ github.event.issue.title }}"`, "      shell: pwsh\n"),
+		"beside an unknown input": oneStepAction(`echo "${{ inputs.title || github.event.issue.title }}"`, bash),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": text})
+
+			for _, args := range [][]string{
+				{"check", "-t", "shellcheck", "--format", "agent"},
+				{"rule", "--format", "agent", "actionsqaci.actionlint.expression", "action.yml"},
+			} {
+				got := runWith(t, realEnv(t, nil), args...)
+
+				if got.code != cli.ExitFindings || !strings.Contains(got.stdout, "action.yml:9:7 actionsqaci.actionlint.expression") {
+					t.Errorf("%s: exit = %d, want %d with the finding at the run key; stdout %q, stderr %q", args[0], got.code, cli.ExitFindings, got.stdout, got.stderr)
+				}
+			}
+		})
+	}
+}
+
+// What an action is given, or reads of its own run, is no untrusted input: only that is reported.
+func TestOrdinaryExpressionsInACompositeActionsScriptAreClean(t *testing.T) {
+	const bash = "      shell: bash\n"
+	for name, text := range map[string]string{
+		"an input":                  oneStepAction(`echo "${{ inputs.title }}"`, bash),
+		"the action's path":         oneStepAction(`"${{ github.action_path }}/run.sh"`, bash),
+		"another step's output":     oneStepAction(`echo "${{ steps.earlier.outputs.value }}"`, bash),
+		"a variable":                oneStepAction(`echo "${{ env.NAME }}"`, bash),
+		"the commit":                oneStepAction(`echo "${{ github.sha }}"`, bash),
+		"untrusted input in an env": oneStepAction(`echo "$TITLE"`, bash+"      env:\n        TITLE: ${{ github.event.issue.title }}\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": text})
+
+			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+			if got.code != cli.ExitOK {
+				t.Errorf("exit = %d, want %d; stdout %q, stderr %q", got.code, cli.ExitOK, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
 // The shell of a composite action is held to what the shell of a workflow step is (issue 77).
 func TestShellInACompositeActionIsCheckedByShellCheck(t *testing.T) {
 	for _, path := range []string{"action.yml", ".github/actions/a/action.yml"} {
