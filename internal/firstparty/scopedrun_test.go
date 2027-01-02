@@ -390,6 +390,28 @@ func TestTheAnswerIsFollowedByWholeNamesAndLines(t *testing.T) {
 	}
 }
 
+// A script that chooses work by the answer and then writes it out still writes it out.
+func TestTheAnswerIsFollowedPastTheWorkItChooses(t *testing.T) {
+	const captured = "  scope:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: |\n          answer=$(actions-qa scope --event pull_request)\n          if [ \"$answer\" = full ]; then make all; fi\n          echo \"kind=$answer\" >> \"$GITHUB_OUTPUT\"\n    outputs:\n      scope: ${{ steps.gate.outputs.kind }}\n"
+	const again = "      - id: again\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: |\n          [ \"$SCOPE\" = full ] && make all\n          echo \"kind=$SCOPE\" >> \"$GITHUB_OUTPUT\"\n    outputs:\n      scope: ${{ steps.again.outputs.kind }}\n"
+	const skips = "  test:\n    needs: scope\n    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+	reader := work("test", "scope", "make test \"$SCOPE\"")
+	cases := map[string]struct {
+		text     string
+		findings int
+	}{
+		"captured, read by the next job":        {captured + reader, 0},
+		"written again, read by the next job":   {ownGate("scope") + again + reader, 0},
+		"written again, unread by the next job": {ownGate("scope") + again + skips, 1},
+	}
+	for name, c := range cases {
+		parses(t, name, ownScope+c.text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
 // A job that needs a gate and measures the change itself as well still reads the gate's answer, and
 // one that reads it as an index reads it too.
 func TestAReaderOfAnAnswerIsCountedWhoeverAndHoweverItReads(t *testing.T) {
