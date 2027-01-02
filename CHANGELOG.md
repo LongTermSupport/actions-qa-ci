@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- `zizmor` moves from 1.33.1 to 1.34.0.
+
 ## 0.8.11 — 2027-01-02
 
 ### Changed
