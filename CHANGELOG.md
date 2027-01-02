@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.7 — 2027-01-02
+
 ### Changed
 
 - Breaking: a composite action whose `run:` script writes input anyone can choose (an issue's title,
