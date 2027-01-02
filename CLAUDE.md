@@ -138,7 +138,7 @@ its page offline.
 - `actionsqaci.armProtection` — Under --online: the default branch is protected with required status checks, each job that has an arm64 leg has it required whenever another leg of it is, and every required check is one some job produces
 - `actionsqaci.artefactRetention` — An uploaded build artefact is kept for one or two days, written on the step, unless the project record says why longer
 - `actionsqaci.docsOnlyPush` — A push that changes only documentation runs nothing: every push-triggered workflow has a paths or paths-ignore filter that leaves docs out, or a first job running actions-qa scope that every other job skips on
-- `actionsqaci.eventConcurrencyKey` — A workflow that a branch push and a pull request both start, and that can cancel a run in progress, gives the two one concurrency group for a branch, and none where a job skips pushes off the default branch
+- `actionsqaci.eventConcurrencyKey` — A workflow that a branch push and a pull request both start gives the two one concurrency group for a branch where it can cancel a run in progress, and none where a job skips pushes off the default branch
 - `actionsqaci.inlineSuppression` — No comment tells zizmor, ratchet or ShellCheck to leave a finding out
 - `actionsqaci.lintCoverage` — Every git-tracked file that is workflow-shaped or action-shaped is analysed, or declared unanalysed with a justification
 - `actionsqaci.nativeSuppressionConfig` — No tool's own configuration file suppresses a finding: zizmor's file, an actionlint ignore, a pinact ignore_actions
