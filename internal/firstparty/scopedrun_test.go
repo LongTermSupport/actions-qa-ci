@@ -379,8 +379,8 @@ func TestTheAnswerIsFollowedByWholeNamesAndLines(t *testing.T) {
 		"a variable whose name only begins":   {ownGate("scope") + byEnv + skips, 0},
 		"captured after another substitution": {captured + reader, 0},
 		// What was captured before the answer was asked for is not the answer.
-		"piped into the call afterwards": {piped("changed=$(git diff --name-only); printf '%s' \"$changed\" | actions-qa scope --event pull_request >> \"$GITHUB_OUTPUT\"", "changed") + reader, 1},
-		"captured from a pipe into it":   {piped("kind=$(printf '%s' \"$(git diff --name-only)\" | actions-qa scope --event pull_request)", "kind") + reader, 0},
+		"captured before the call":     {piped("count=$(git diff --name-only | tee changed.txt | wc -l); actions-qa scope --event pull_request < changed.txt >> \"$GITHUB_OUTPUT\"", "count") + reader, 1},
+		"captured from a pipe into it": {piped("kind=$(printf '%s' \"$(git diff --name-only)\" | actions-qa scope --event pull_request)", "kind") + reader, 0},
 	}
 	for name, c := range cases {
 		parses(t, name, ownScope+c.text)
