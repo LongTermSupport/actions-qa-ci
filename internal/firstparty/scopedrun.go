@@ -226,14 +226,37 @@ func capturedAnswer(line string) string {
 	return name
 }
 
-// open says whether a substitution is still open after the text that follows its bracket.
+var (
+	// quotedText matches an escaped character or a quoted string, whose brackets open and close
+	// nothing.
+	quotedText = regexp.MustCompile(`\\.|'[^']*'|"(?:\\.|[^"\\])*"`)
+	// caseWord matches the words that open and close a case, each where a command can start.
+	caseWord = regexp.MustCompile(`(?:^|[;&|(){]|\b(?:then|do|else)\s)\s*(?:(case)\s+[^\s;]+\s+in\b|(esac)\b)`)
+)
+
+// open says whether a substitution is still open after the text that follows its bracket. A
+// bracket in quoted text counts for nothing, and neither does the ")" that ends the pattern of a
+// case.
 func open(text string) bool {
-	depth := 1
-	for _, r := range text {
-		switch r {
-		case '(':
+	text = quotedText.ReplaceAllString(text, "x")
+	opens, closes := map[int]bool{}, map[int]bool{}
+	for _, m := range caseWord.FindAllStringSubmatchIndex(text, -1) {
+		if m[2] >= 0 {
+			opens[m[2]] = true
+		} else {
+			closes[m[4]] = true
+		}
+	}
+	depth, cases := 1, 0
+	for i, r := range text {
+		switch {
+		case opens[i]:
+			cases++
+		case closes[i] && cases > 0: // an esac whose case was not seen closes none
+			cases--
+		case r == '(':
 			depth++
-		case ')':
+		case r == ')' && (depth > 1 || cases == 0):
 			depth--
 		}
 		if depth == 0 {
@@ -799,7 +822,7 @@ func scriptReadsScope(script string, consults, names []string) scopeRead {
 					names = append(names, m[1])
 				}
 			case commandTest:
-				read.chooses = testChoosesWork(c, commands[n+1:], n == 0, lines[i+1:])
+				read.chooses = read.chooses || testChoosesWork(c, commands[n+1:], n == 0, lines[i+1:])
 			case commandPrint:
 				if pipedIntoWork(commands[n+1:]) {
 					read.chooses = true
@@ -811,9 +834,6 @@ func scriptReadsScope(script string, consults, names []string) scopeRead {
 				if strings.Contains(line, "GITHUB_OUTPUT") {
 					read.outputs = append(read.outputs, handed...)
 				}
-			}
-			if read.chooses {
-				return read
 			}
 		}
 	}

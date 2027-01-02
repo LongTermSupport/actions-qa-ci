@@ -21,8 +21,7 @@ permissions:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification.
-The project record is not part of this build yet, so no exception can be recorded today: use a
-scope and a value GitHub defines. This rule checks that the declaration is valid; whether it is
+Use a scope and a value GitHub defines before asking for one. This rule checks that the declaration is valid; whether it is
 narrow enough is a separate rule's concern.
 
 ## Upstream

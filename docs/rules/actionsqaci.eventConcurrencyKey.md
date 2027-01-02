@@ -10,7 +10,8 @@ The group is matched as text with its whitespace removed, in any case and with `
 read as `github.ref`, not evaluated (`dbf.json`,
 `event-concurrency-group-not-evaluated`). Once `github.head_ref || github.ref_name` and
 `github.event.pull_request.head.ref || github.ref_name` are set aside, with any per-run fallback
-written after them (it is never reached), a group that still uses
+written after them (it is never reached), and the two read as one group where the groups of jobs are
+compared, a group that still uses
 `github.ref`, `github.ref_name`, `github.head_ref`, `github.base_ref`, `github.event_name`,
 `github.event.pull_request`, `github.event.number`, `github.event.ref`, `github.sha`,
 `github.run_id`, `github.run_number`, `github.event.after` or `github.event.head_commit` is

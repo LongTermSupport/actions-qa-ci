@@ -180,7 +180,8 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 		return nil, []fault{faultAt(&action.Runs, "runs cannot be read: "+err.Error())}
 	}
 	using := followed(&runs.Using)
-	if using.Kind != 0 && using.Kind != yaml.ScalarNode {
+	// A binary scalar holds its text encoded, which nothing here decodes.
+	if using.Kind != 0 && (using.Kind != yaml.ScalarNode || using.ShortTag() == "!!binary") {
 		return nil, []fault{faultAt(&runs.Using, "using is not a string")}
 	}
 	list := followed(&runs.Steps)

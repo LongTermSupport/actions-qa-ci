@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.scopedRun` reads a script past the line where it chooses work by the scope answer, so
+  an output written after that is seen: such a workflow is no longer wrongly reported, and one whose
+  output the jobs needing the gate ignore can newly be.
+- `actionsqaci.scopedRun` no longer takes a quoted `)`, or the `)` of a pattern of a `case` written
+  on one line with a one-word subject where a command starts, for the end of the substitution that
+  runs `actions-qa scope`, nor a quoted `(` for one that keeps it open. Other ways of writing a
+  `case` there, a multi-line one or `if case` among them, can still be reported.
+- A composite action whose `using` is written as `!!binary` is now reported as unreadable instead of
+  being passed over.
+- The rule pages of the actionlint and ShellCheck findings no longer say that no exception can be
+  recorded.
+
 ## 0.8.7 — 2027-01-02
 
 ### Changed

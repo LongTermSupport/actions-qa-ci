@@ -20,8 +20,7 @@ on:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification.
-The project record is not part of this build yet, so no exception can be recorded today: correct
-the pattern.
+Correct the pattern before asking for one.
 
 ## Upstream
 

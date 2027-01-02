@@ -1,6 +1,7 @@
 package firstparty_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -385,6 +386,54 @@ func TestTheAnswerIsFollowedByWholeNamesAndLines(t *testing.T) {
 	for name, c := range cases {
 		parses(t, name, ownScope+c.text)
 		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
+// A script that chooses work by the answer and then writes it out still writes it out.
+func TestTheAnswerIsFollowedPastTheWorkItChooses(t *testing.T) {
+	const captured = "  scope:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: |\n          answer=$(actions-qa scope --event pull_request)\n          if [ \"$answer\" = full ]; then make all; fi\n          echo \"kind=$answer\" >> \"$GITHUB_OUTPUT\"\n    outputs:\n      scope: ${{ steps.gate.outputs.kind }}\n"
+	const again = "      - id: again\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: |\n          [ \"$SCOPE\" = full ] && make all\n          echo \"kind=$SCOPE\" >> \"$GITHUB_OUTPUT\"\n    outputs:\n      scope: ${{ steps.again.outputs.kind }}\n"
+	const skips = "  test:\n    needs: scope\n    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+	reader := work("test", "scope", "make test \"$SCOPE\"")
+	cases := map[string]struct {
+		text     string
+		findings int
+	}{
+		"captured, read by the next job":        {captured + reader, 0},
+		"written again, read by the next job":   {ownGate("scope") + again + reader, 0},
+		"written again, unread by the next job": {ownGate("scope") + again + skips, 1},
+	}
+	for name, c := range cases {
+		parses(t, name, ownScope+c.text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
+// A ")" of a case pattern or of quoted text does not end the substitution that holds the call.
+func TestABracketThatClosesNothingKeepsTheSubstitutionOpen(t *testing.T) {
+	const job = "  scope:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: |\n          %s\n          echo \"kind=$answer\" >> \"$GITHUB_OUTPUT\"\n    outputs:\n      scope: ${{ steps.gate.outputs.kind }}\n"
+	const call = "actions-qa scope --event pull_request"
+	reader := work("test", "scope", "make test \"$SCOPE\"")
+	cases := map[string]struct {
+		line     string
+		findings int
+	}{
+		"a case pattern":                         {`answer=$(case "$EVENT" in push) ` + call + ` ;; *) ` + call + ` ;; esac)`, 0},
+		"a quoted bracket":                       {`answer=$(echo ")" >&2; ` + call + `)`, 0},
+		"a case closed before the call":          {`answer=$(case "$EVENT" in a) echo 1 ;; esac); ` + call, 1},
+		"the word case handed to a command":      {`answer=$(echo case x in); ` + call, 1},
+		"a substitution closed before the call":  {`answer=$(echo "(" ); ` + call, 1},
+		"an esac whose case is not seen":         {`answer=$(if case "$E" in (push) true ;; (*) false ;; esac; then echo 1; fi); ` + call, 1},
+		"a case closed straight after a pattern": {`answer=$(case "$E" in a) esac); ` + call, 1},
+	}
+	for name, c := range cases {
+		text := ownScope + fmt.Sprintf(job, c.line) + reader
+		parses(t, name, text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: text}); len(got) != c.findings {
 			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
 		}
 	}

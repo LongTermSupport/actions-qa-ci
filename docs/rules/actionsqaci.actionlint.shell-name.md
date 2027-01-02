@@ -21,8 +21,7 @@ steps:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification
-that names the shell and the runner that provides it. The project record is not part of this build
-yet, so no exception can be recorded today: use a shell GitHub provides.
+that names the shell and the runner that provides it. Otherwise use a shell GitHub provides.
 
 ## Upstream
 

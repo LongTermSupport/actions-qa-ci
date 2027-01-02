@@ -22,8 +22,7 @@ strategy:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification
-that names why the repetition is intended. The project record is not part of this build yet, so no
-exception can be recorded today: fix the matrix.
+that names why the repetition is intended. Otherwise fix the matrix.
 
 ## Upstream
 

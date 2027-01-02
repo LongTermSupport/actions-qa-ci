@@ -70,6 +70,7 @@ func TestACompositeActionWhoseStepsCannotBeReadIsAFinding(t *testing.T) {
 		"a step that is a list":    {head + "  steps:\n    - [echo]\n", "action.yml:6:"},
 		"a script that is a list":  {head + "  steps:\n    - run: [echo, hi]\n      shell: bash\n", "action.yml:6:"},
 		"a shell that is a list":   {head + "  steps:\n    - run: echo hi\n      shell: [bash]\n", "action.yml:7:"},
+		"a using that is not text": {"name: a\ndescription: d\nruns:\n  using: !!binary Y29tcG9zaXRl\n  steps:\n    - run: echo $1\n      shell: bash\n", "action.yml:4:"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
