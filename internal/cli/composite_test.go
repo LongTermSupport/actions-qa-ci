@@ -224,9 +224,10 @@ func TestEachExpressionOfACompositeActionIsJudgedByItself(t *testing.T) {
 		"after one that does not parse": {
 			oneStepAction(block+`echo "${{ ( }}" "`+title+`"`, bash), []string{"(script line 1, column 18)"},
 		},
-		"twice on one line":    {oneStepAction(block+`echo "`+title+title+`"`, bash), []string{"(script line 1, column 7)", "(script line 1, column 45)"}},
-		"in each of two steps": {oneStepAction(block+`echo "`+title+`"`, bash+"    - run: "+block+"echo \""+title+"\"\n"+bash), []string{"action.yml:9:7", "action.yml:12:7"}},
-		"on each of two lines": {oneStepAction(block+`echo "`+title+"\"\n        echo \""+title+`"`, bash), []string{"(script line 1, column 7)", "(script line 2, column 7)"}},
+		"twice on one line":                 {oneStepAction(block+`echo "`+title+title+`"`, bash), []string{"(script line 1, column 7)", "(script line 1, column 45)"}},
+		"one input twice in one expression": {oneStepAction(block+`echo "${{ github.head_ref || github.head_ref }}"`, bash), []string{"(script line 1, column 7)"}},
+		"in each of two steps":              {oneStepAction(block+`echo "`+title+`"`, bash+"    - run: "+block+"echo \""+title+"\"\n"+bash), []string{"action.yml:9:7", "action.yml:12:7"}},
+		"on each of two lines":              {oneStepAction(block+`echo "`+title+"\"\n        echo \""+title+`"`, bash), []string{"(script line 1, column 7)", "(script line 2, column 7)"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
