@@ -107,9 +107,10 @@ exception: it finds the root itself.
   `.github/dependabot.yaml`, the project record, and the configuration files of the bundled
   tools (`zizmor.yml`, `.github/actionlint.yaml`, `.pinact.yaml` and their other spellings, see
   `actionsqaci.nativeSuppressionConfig`). A lane analyses the files it covers; today actionlint
-  covers the workflows, the `shellcheck` lane the shell in the `run:` steps of composite actions,
-  and the first-party lane the record. A file of the default set that no lane of the build lints,
-  or of which only the shell is checked, is named on standard error, so a clean result is not
+  covers the workflows, the `shellcheck` lane the scripts of composite actions (their `run:`
+  steps, and the script handed to `actions/github-script`), and the first-party lane the record. A
+  file of the default set that no lane of the build lints, or of which only the scripts are
+  checked, is named on standard error, so a clean result is not
   read as covering it. Naming files on the command line analyses only those, and
   a file no chosen lane covers is refused rather than passed over. A symbolic link or other
   non-file where the default set looks (a directory named like a workflow or an action, at any depth) stops the run with exit 4, and so does a project record that is a symbolic link or any other

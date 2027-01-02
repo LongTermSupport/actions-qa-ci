@@ -8,6 +8,8 @@
   choose written into it through `${{ }}` is now a finding, `actionsqaci.actionlint.expression`, as
   a workflow's step is. Pass the value through `env:` instead. A `script` that is not a string is an
   `actionsqaci.actionlint.syntax-check` finding.
+- The note on standard error about a partly checked composite action now reads `only the scripts are
+  checked in`.
 
 ## 0.8.8 — 2027-01-02
 
