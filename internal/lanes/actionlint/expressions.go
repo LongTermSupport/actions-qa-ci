@@ -18,7 +18,7 @@ const (
 )
 
 // untrustedInScript are the findings for the input anyone can choose that a composite action's
-// script writes into itself, each at the step's run key and naming its place in the script.
+// script writes into itself, each at the script's key and naming its place in the script.
 //
 // Each ${{ }} is read by itself. actionlint gives up on a string at its first faulty expression,
 // and outside its workflow every use of inputs or of another step's output is one, so a script
@@ -28,15 +28,16 @@ const (
 func untrustedInScript(path string, step scriptStep) ([]finding.Finding, error) {
 	const opening = "${{"
 	var found []finding.Finding
+	script := step.written()
 	for from := 0; ; {
-		at := strings.Index(step.Run[from:], opening)
+		at := strings.Index(script[from:], opening)
 		if at < 0 {
 			return found, nil
 		}
 		at += from
 		from = at + len(opening)
 
-		node, parseErr := upstream.NewExprParser().Parse(upstream.NewExprLexer(step.Run[from:]))
+		node, parseErr := upstream.NewExprParser().Parse(upstream.NewExprLexer(script[from:]))
 		if parseErr != nil {
 			continue
 		}
@@ -48,7 +49,7 @@ func untrustedInScript(path string, step scriptStep) ([]finding.Finding, error) 
 			}
 		}
 		slices.Sort(said)
-		before := step.Run[:at]
+		before := script[:at]
 		line, column := strings.Count(before, "\n")+1, at-strings.LastIndex(before, "\n")
 		for _, text := range slices.Compact(said) {
 			message := fmt.Sprintf("%s (script line %d, column %d)", text, line, column)

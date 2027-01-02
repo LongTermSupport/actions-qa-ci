@@ -17,20 +17,32 @@ import (
 // syntaxKind is actionlint's kind for a file that is not a valid workflow.
 const syntaxKind = "syntax-check"
 
-// scriptStep is one step of a composite action that has a script, and where its run key is.
+// scriptStep is one step of a composite action that has a script, and where that script's key
+// is: run, or the script a step hands to actions/github-script.
 type scriptStep struct {
 	Run    string `json:"run"`
 	Shell  string `json:"shell,omitempty"`
+	script string
 	line   int
 	column int
 }
 
-// LintAction checks the scripts in the run: steps of the composite action at a
-// repository-relative path. Each step is given to actionlint as the one step of a workflow, so
-// that expressions, shells and levels are read as they are for a workflow's step; ShellCheck's
-// findings and untrusted input written into a script are kept, at the step's run key. A file that is no composite action has
-// none, and one that is not YAML is actionsqaci.singleDocument's to report. What cannot be read
-// as runs, steps or a script is a syntax-check finding where it is.
+// written is the code the step's ${{ }} are written into.
+func (s scriptStep) written() string {
+	if s.Run != "" {
+		return s.Run
+	}
+
+	return s.script
+}
+
+// LintAction checks the scripts of the composite action at a repository-relative path. Each run:
+// step is given to actionlint as the one step of a workflow, so that shells and levels are read as
+// they are for a workflow's step, and ShellCheck's findings are kept, at the step's run key.
+// Untrusted input written into a run: script, or into the script handed to actions/github-script,
+// is reported at that script's key. A file that is no composite action has none of these, and one
+// that is not YAML is actionsqaci.singleDocument's to report. What cannot be read as runs, steps
+// or a script is a syntax-check finding where it is.
 func LintAction(path string) (found []finding.Finding, err error) {
 	data, err := os.ReadFile(filepath.FromSlash(path))
 	if err != nil {
@@ -57,6 +69,14 @@ func LintAction(path string) (found []finding.Finding, err error) {
 	defer run.close()
 
 	for _, step := range steps {
+		written, err := untrustedInScript(path, step)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, written...)
+		if step.Run == "" {
+			continue
+		}
 		content, err := json.Marshal(map[string]any{
 			"on":   "push",
 			"jobs": map[string]any{"action": map[string]any{"runs-on": "ubuntu-latest", "steps": []scriptStep{step}}},
@@ -86,11 +106,6 @@ func LintAction(path string) (found []finding.Finding, err error) {
 				}
 			}
 		}
-		written, err := untrustedInScript(path, step)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, written...)
 	}
 	finding.Sort(found)
 
@@ -108,8 +123,9 @@ func ChecksShell(path string) bool {
 	steps, faults := compositeScripts(data)
 
 	return len(faults) > 0 || slices.ContainsFunc(steps, func(s scriptStep) bool {
-		// A script of another shell is still read for the expressions written into it.
-		return isPosixShell(s.Shell) || strings.Contains(s.Run, "${{")
+		// A script of another shell, or of another language, is still read for the expressions
+		// written into it.
+		return (s.Run != "" && isPosixShell(s.Shell)) || strings.Contains(s.written(), "${{")
 	})
 }
 
@@ -197,7 +213,7 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 	for _, node := range list.Content {
 		step, bad := readStep(node)
 		faults = append(faults, bad...)
-		if strings.TrimSpace(step.Run) != "" {
+		if strings.TrimSpace(step.written()) != "" {
 			steps = append(steps, step)
 		}
 	}
@@ -230,8 +246,48 @@ func readStep(node *yaml.Node) (scriptStep, []fault) {
 			step.Run, step.line, step.column = value.Value, key.Line, key.Column
 		}
 	}
+	script, bad := githubScriptOf(mapping)
+	faults = append(faults, bad...)
+	if script != nil && step.Run == "" {
+		step.script, step.line, step.column = followed(script.value).Value, script.key.Line, script.key.Column
+	}
 
 	return step, faults
+}
+
+// scriptInput is the script input of a step, as its key and value are written.
+type scriptInput struct{ key, value *yaml.Node }
+
+// githubScriptOf is the script a step hands to actions/github-script, or nil for any other step.
+// Names of actions and of inputs are read in any case, as GitHub reads them.
+func githubScriptOf(step *yaml.Node) (*scriptInput, []fault) {
+	var uses, with *yaml.Node
+	for i := 0; i+1 < len(step.Content); i += 2 {
+		switch step.Content[i].Value {
+		case "uses":
+			uses = followed(step.Content[i+1])
+		case "with":
+			with = followed(step.Content[i+1])
+		}
+	}
+	const action = "actions/github-script@"
+	if uses == nil || with == nil || with.Kind != yaml.MappingNode ||
+		len(uses.Value) < len(action) || !strings.EqualFold(uses.Value[:len(action)], action) {
+		return nil, nil
+	}
+	for i := 0; i+1 < len(with.Content); i += 2 {
+		key, value := with.Content[i], followed(with.Content[i+1])
+		if !strings.EqualFold(key.Value, "script") {
+			continue
+		}
+		if value.Kind != yaml.ScalarNode {
+			return nil, []fault{faultAt(key, "the script of the step is not a string")}
+		}
+
+		return &scriptInput{key, value}, nil
+	}
+
+	return nil, nil
 }
 
 // isNull says whether a node is nothing. A null tag on a collection does not empty it.

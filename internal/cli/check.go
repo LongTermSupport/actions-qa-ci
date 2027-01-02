@@ -474,7 +474,7 @@ func filesToCheck(lanes []check.Lane, named []string, stderr io.Writer) ([]strin
 }
 
 // noteUnanalysed names, on the diagnostic stream, the files of the default set that no lane of
-// this build lints, and those of which only the shell is checked, so a clean result is not read
+// this build lints, and those of which only the scripts are checked, so a clean result is not read
 // as covering them. A lane that only guards against suppression does not lint; a tool's
 // configuration file is not linted either, it is forbidden, and the lane that forbids it covers
 // it.
@@ -499,7 +499,7 @@ func noteUnanalysed(lanes []check.Lane, files []string, stderr io.Writer) error 
 		files []string
 	}{
 		{"no lane in this build analyses", skipped},
-		{"only the shell in run: steps is checked in", partial},
+		{"only the scripts are checked in", partial},
 	} {
 		if len(note.files) == 0 {
 			continue

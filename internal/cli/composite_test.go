@@ -51,7 +51,7 @@ func TestAnActionWithNoShellToCheckIsNamedAsNotAnalysed(t *testing.T) {
 
 			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck,inlineSuppression", "--format", "agent")
 
-			if got.code != cli.ExitOK || !strings.Contains(got.stderr, "no lane in this build analyses action.yml") || strings.Contains(got.stderr, "only the shell") {
+			if got.code != cli.ExitOK || !strings.Contains(got.stderr, "no lane in this build analyses action.yml") || strings.Contains(got.stderr, "only the scripts") {
 				t.Errorf("exit = %d; stderr %q", got.code, got.stderr)
 			}
 		})
@@ -264,6 +264,64 @@ func TestAnExceptionCoversUntrustedInputInACompositeAction(t *testing.T) {
 	}
 }
 
+// scriptAction is a composite action with one step that uses an action, handed one input.
+func scriptAction(uses, input, value string) string {
+	return "name: a\ndescription: d\nruns:\n  using: composite\n  steps:\n    - uses: " + uses + "\n      with:\n        " + input + ": " + value + "\n"
+}
+
+const githubScript = "actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea"
+
+// The script handed to actions/github-script runs as code, as the script of a run: step does.
+func TestUntrustedInputInACompositeActionsGithubScriptIsAFinding(t *testing.T) {
+	const title = `core.info("${{ github.event.issue.title }}")`
+	for name, text := range map[string]string{
+		"the script":                scriptAction(githubScript, "script", title),
+		"an input name in capitals": scriptAction(githubScript, "Script", title),
+		"the action in capitals":    scriptAction("Actions/GitHub-Script@v7", "script", title),
+		"after an input":            scriptAction(githubScript, "script", `core.info("${{ inputs.a }}${{ github.head_ref }}")`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": text})
+
+			for _, args := range [][]string{
+				{"check", "-t", "shellcheck", "--format", "agent"},
+				{"rule", "--format", "agent", "actionsqaci.actionlint.expression", "action.yml"},
+			} {
+				got := runWith(t, realEnv(t, nil), args...)
+
+				if got.code != cli.ExitFindings || !strings.Contains(got.stdout, "action.yml:8:9 actionsqaci.actionlint.expression") {
+					t.Errorf("%s: exit = %d, want %d with the finding at the script key; stdout %q, stderr %q", args[0], got.code, cli.ExitFindings, got.stdout, got.stderr)
+				}
+			}
+		})
+	}
+}
+
+// Only what runs as a script is read for it, and a script that cannot be read is said to be.
+func TestWhatElseACompositeActionHandsAnActionIsNotReadAsAScript(t *testing.T) {
+	for name, c := range map[string]struct {
+		text string
+		code int
+	}{
+		"ordinary input":          {scriptAction(githubScript, "script", `core.info("${{ inputs.title }}")`), cli.ExitOK},
+		"another input":           {scriptAction(githubScript, "result-encoding", `"${{ github.head_ref }}"`), cli.ExitOK},
+		"another action":          {scriptAction("actions/cache@v4", "script", `"${{ github.head_ref }}"`), cli.ExitOK},
+		"a script that is a list": {scriptAction(githubScript, "script", "[a, b]"), cli.ExitFindings},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": c.text})
+
+			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+			if got.code != c.code {
+				t.Errorf("exit = %d, want %d; stdout %q, stderr %q", got.code, c.code, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
 // What an action is given, or reads of its own run, is no untrusted input: only that is reported.
 func TestOrdinaryExpressionsInACompositeActionsScriptAreClean(t *testing.T) {
 	const bash = "      shell: bash\n"
@@ -300,8 +358,8 @@ func TestShellInACompositeActionIsCheckedByShellCheck(t *testing.T) {
 			if code != cli.ExitFindings || !strings.Contains(stdout, path+":6") || !strings.Contains(stdout, "actionsqaci.shellcheck.SC2115") || !strings.HasSuffix(stdout, "1 finding\n") {
 				t.Errorf("exit = %d, want %d and one SC2115 at line 6; stdout %q, stderr %q", code, cli.ExitFindings, stdout, stderr)
 			}
-			if !strings.Contains(stderr, "only the shell in run: steps is checked in "+path) {
-				t.Errorf("stderr %q; an action of which only the shell is checked must be named", stderr)
+			if !strings.Contains(stderr, "only the scripts are checked in "+path) {
+				t.Errorf("stderr %q; an action of which only the scripts are checked must be named", stderr)
 			}
 		})
 	}

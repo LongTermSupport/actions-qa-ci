@@ -7,9 +7,10 @@ it is written, and uses operands of types the operator accepts. An expression in
 interpolate a context an outside contributor controls (an issue or pull request title, a branch
 name and the like); actionlint reports that as "potentially untrusted" under this identifier.
 
-In a composite action only that last part is reported, on the script of a `run:` step, each
-expression by itself, at the step's `run` key with its line and column in the script. The action's
-other faults in expressions, and the input it gives an action it `uses:`, are not checked.
+In a composite action only that last part is reported, on the script of a `run:` step and on the
+`script` handed to `actions/github-script`, each expression by itself, at that script's key with its
+line and column in the script. The action's other faults in expressions, and the other inputs it
+gives an action it `uses:`, are not checked.
 
 ## Hazard
 

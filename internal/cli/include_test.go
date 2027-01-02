@@ -78,7 +78,7 @@ func TestAnIncludedActionIsGuardedAgainstSuppressionAndNamedAsNotLinted(t *testi
 	if got.code != cli.ExitFindings || !strings.Contains(got.stdout, "templates/lib/action.yml:6") || !strings.Contains(got.stdout, "inlineSuppression") {
 		t.Errorf("exit %d, stdout %q, stderr %q; the suppression comment in an included action must be found", got.code, got.stdout, got.stderr)
 	}
-	if !strings.Contains(got.stderr, "only the shell in run: steps is checked in templates/lib/action.yml") {
+	if !strings.Contains(got.stderr, "only the scripts are checked in templates/lib/action.yml") {
 		t.Errorf("stderr %q; an action no lane lints must be named, so a clean result is not read as covering it", got.stderr)
 	}
 }
