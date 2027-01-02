@@ -44,12 +44,14 @@ holds it to the standard:
   and a job output carries `steps.<id>.outputs.scope`. A pull-request workflow with no gate is
   reported at its `pull_request` trigger, unless the record declares that it runs in full on
   every change (below).
-- **Every call's answer is read.** Each job that calls `actions-qa scope` is judged by itself:
-  its own work chooses by `steps.<id>.outputs.scope`, or a job that needs it chooses by a job
-  output carrying it. Where the job has such an output and other jobs need it, its own reading
-  is not enough: one of them has to choose by it (or all are declared indivisible). One whose
-  answer nothing reads is reported at the job. An answer captured by the calling script, or
-  written only to `$GITHUB_ENV`, is not followed.
+- **Every call's answer is read.** Each step that calls `actions-qa scope` is judged by itself:
+  the later steps of its job choose by `steps.<id>.outputs.scope` (a step before it, or one with
+  `if: false`, reads nothing), or a job that needs it chooses by a job output carrying it. Where
+  the job has such an output and other jobs need it, its own reading is not enough: one of them
+  has to choose by it (or all are declared indivisible). One whose answer nothing reads is
+  reported at the job. The answer is followed into a job output through a later step's output,
+  `env.<NAME>` written to `$GITHUB_ENV`, or a variable that captured it in the calling script; of
+  several `NAME=value` words a print writes, only those that expand the answer carry it.
 - **It runs in scope.** Some job's work is chosen by the scope beyond skipping documentation, or
   every job the gate scopes is declared indivisible (below). The scope chooses work when:
   - it is passed to a called workflow or an action (`with`), or given, in the step's own `env`, to
@@ -90,7 +92,8 @@ holds it to the standard:
   full-run trigger and are allowed: the draft state (`github.event.pull_request.draft`) and where
   the branch lives (`github.event.pull_request.head.repo.fork`, `.full_name`). A job that does not need
   the gate, such as a publish job that needs the QA jobs and runs on a tag, is not judged
-  (`dbf.json`, `scoped-run-publish-jobs-not-judged`).
+  (`dbf.json`, `scoped-run-publish-jobs-not-judged`). In a job that chooses its own work by its
+  own scope step, the steps after that one that do work are held to the same.
 - **Every stated trigger can fire.** When the record's `fullRun.triggers` names its triggers,
   `manual` needs `workflow_dispatch`, `scheduled` needs `schedule`, `release-pr` needs
   `pull_request`, `release-branch` needs `push`, and `release-tag` needs a `push` that admits tags; a trigger the workflow cannot

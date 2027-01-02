@@ -390,7 +390,7 @@ func TestAStepThatDecidesByItselfInAJobWithItsOwnScopeStepIsAFinding(t *testing.
 		"on the event":           {ownGate("a") + readsOwn + "      - if: github.event_name == 'push'\n        run: make everything\n", 1},
 		"preparing on the event": {"  a:\n    runs-on: ubuntu-latest\n    steps:\n      - if: github.event_name == 'pull_request'\n        run: git fetch origin \"$BASE\"\n      - id: gate\n        run: actions-qa scope --event pull_request >> \"$GITHUB_OUTPUT\"\n" + readsOwn, 0},
 		"printing on the event":  {ownGate("a") + readsOwn + "      - if: github.event_name == 'push'\n        run: echo pushed\n", 0},
-		"a gate that only gates": {gate("scope") + "      - if: github.event_name == 'push'\n        run: make note\n" + work("test", "scope", "make test \"$SCOPE\""), 0},
+		"a gate that only gates": {ownGate("scope") + "      - if: github.event_name == 'push'\n        run: make note\n" + carried + work("test", "scope", "make test \"$SCOPE\""), 0},
 	}
 	for name, c := range cases {
 		parses(t, name, ownScope+c.text)
