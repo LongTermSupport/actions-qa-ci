@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.6 — 2027-01-02
+
 ### Fixed
 
 - `actionsqaci.scopedRun` no longer takes a variable captured before the `actions-qa scope` call,
