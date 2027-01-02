@@ -385,7 +385,7 @@ func TestAKeyWrittenAsAnAliasIsRead(t *testing.T) {
 
 			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
 
-			if got.code != cli.ExitFindings || strings.Count(got.stdout, "actionsqaci.actionlint.expression") != 1 {
+			if got.code != cli.ExitFindings || !strings.Contains(got.stdout, " actionsqaci.actionlint.expression ") || !strings.HasSuffix(got.stdout, "1 finding\n") {
 				t.Errorf("exit = %d, want %d with one expression finding; stdout %q, stderr %q", got.code, cli.ExitFindings, got.stdout, got.stderr)
 			}
 		})
