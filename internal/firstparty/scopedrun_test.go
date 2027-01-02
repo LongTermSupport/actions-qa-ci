@@ -422,11 +422,13 @@ func TestABracketThatClosesNothingKeepsTheSubstitutionOpen(t *testing.T) {
 		line     string
 		findings int
 	}{
-		"a case pattern":                        {`answer=$(case "$EVENT" in push) ` + call + ` ;; *) ` + call + ` ;; esac)`, 0},
-		"a quoted bracket":                      {`answer=$(echo ")" >&2; ` + call + `)`, 0},
-		"a case closed before the call":         {`answer=$(case "$EVENT" in a) echo 1 ;; esac); ` + call, 1},
-		"the word case handed to a command":     {`answer=$(echo case x in); ` + call, 1},
-		"a substitution closed before the call": {`answer=$(echo "(" ); ` + call, 1},
+		"a case pattern":                         {`answer=$(case "$EVENT" in push) ` + call + ` ;; *) ` + call + ` ;; esac)`, 0},
+		"a quoted bracket":                       {`answer=$(echo ")" >&2; ` + call + `)`, 0},
+		"a case closed before the call":          {`answer=$(case "$EVENT" in a) echo 1 ;; esac); ` + call, 1},
+		"the word case handed to a command":      {`answer=$(echo case x in); ` + call, 1},
+		"a substitution closed before the call":  {`answer=$(echo "(" ); ` + call, 1},
+		"an esac whose case is not seen":         {`answer=$(if case "$E" in (push) true ;; (*) false ;; esac; then echo 1; fi); ` + call, 1},
+		"a case closed straight after a pattern": {`answer=$(case "$E" in a) esac); ` + call, 1},
 	}
 	for name, c := range cases {
 		text := ownScope + fmt.Sprintf(job, c.line) + reader
