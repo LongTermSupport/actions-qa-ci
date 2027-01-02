@@ -255,10 +255,13 @@ func gone(t *testing.T, pid int) bool {
 	return ended(string(stat))
 }
 
-// ended says whether the text of /proc/<pid>/stat is that of a process that has ended.
+// ended says whether the text of /proc/<pid>/stat is that of a process that has ended: a zombie,
+// or one in the dead state.
 func ended(stat string) bool {
 	// The state is the field after the command name, which is in parentheses.
-	return strings.HasPrefix(stat[strings.LastIndex(stat, ")")+2:], "Z")
+	state := stat[strings.LastIndex(stat, ")")+2:]
+
+	return strings.HasPrefix(state, "Z") || strings.HasPrefix(state, "X") || strings.HasPrefix(state, "x")
 }
 
 // A zombie passes through the dead state as it is reaped, and is no more running there.
@@ -312,14 +315,16 @@ func waitUntilGone(t *testing.T, pid int, what string) {
 	t.Helper()
 
 	deadline := time.Now().Add(10 * time.Second)
-	for !gone(t, pid) && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !gone(t, pid) {
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
-			t.Error(err)
+	for !gone(t, pid) {
+		if time.Now().After(deadline) {
+			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+				t.Error(err)
+			}
+			t.Errorf("%s %d is still running after the program that started the lane was killed", what, pid)
+
+			return
 		}
-		t.Errorf("%s %d is still running after the program that started the lane was killed", what, pid)
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
