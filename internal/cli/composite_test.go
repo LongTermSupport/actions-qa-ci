@@ -208,6 +208,60 @@ func TestUntrustedInputInACompositeActionsScriptIsAFinding(t *testing.T) {
 	}
 }
 
+// Every expression of every script is judged by itself, whatever another says, and each finding
+// names where in its script it is.
+func TestEachExpressionOfACompositeActionIsJudgedByItself(t *testing.T) {
+	const bash = "      shell: bash\n"
+	const title = "${{ github.event.pull_request.title }}"
+	const block = "|\n        "
+	for name, c := range map[string]struct {
+		text   string
+		places []string
+	}{
+		"after an input, same line":    {oneStepAction(block+`echo "${{ inputs.title }}" "`+title+`"`, bash), []string{"(script line 1, column 28)"}},
+		"after an input, a later line": {oneStepAction(block+"echo \"${{ inputs.title }}\"\n        echo \""+title+`"`, bash), []string{"(script line 2, column 7)"}},
+		"after another step's output":  {oneStepAction(block+`echo "${{ steps.a.outputs.v }}" "`+title+`"`, bash), []string{"(script line 1, column 34)"}},
+		"after one that does not parse": {
+			oneStepAction(block+`echo "${{ ( }}" "`+title+`"`, bash), []string{"(script line 1, column 18)"},
+		},
+		"twice on one line":    {oneStepAction(block+`echo "`+title+title+`"`, bash), []string{"(script line 1, column 7)", "(script line 1, column 45)"}},
+		"in each of two steps": {oneStepAction(block+`echo "`+title+`"`, bash+"    - run: "+block+"echo \""+title+"\"\n"+bash), []string{"action.yml:9:7", "action.yml:12:7"}},
+		"on each of two lines": {oneStepAction(block+`echo "`+title+"\"\n        echo \""+title+`"`, bash), []string{"(script line 1, column 7)", "(script line 2, column 7)"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": c.text})
+
+			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+			if got.code != cli.ExitFindings || strings.Count(got.stdout, "(script line ") != len(c.places) {
+				t.Errorf("exit = %d, want %d with %d findings; stdout %q, stderr %q", got.code, cli.ExitFindings, len(c.places), got.stdout, got.stderr)
+			}
+			for _, place := range c.places {
+				if !strings.Contains(got.stdout, place) {
+					t.Errorf("no finding at %s; stdout %q", place, got.stdout)
+				}
+			}
+		})
+	}
+}
+
+// An exception of the record covers the finding in an action file as it does elsewhere.
+func TestAnExceptionCoversUntrustedInputInACompositeAction(t *testing.T) {
+	t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+	repository(t, map[string]string{
+		workflowPath:                cleanWorkflow,
+		"action.yml":                oneStepAction(`echo "${{ github.head_ref }}"`, "      shell: bash\n"),
+		".github/actions-qa-ci.yml": jobsRecord("actionsqaci.actionlint.expression", "    path: action.yml\n"),
+	})
+
+	got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+	if got.code != cli.ExitOK {
+		t.Errorf("exit = %d, want %d; stdout %q, stderr %q", got.code, cli.ExitOK, got.stdout, got.stderr)
+	}
+}
+
 // What an action is given, or reads of its own run, is no untrusted input: only that is reported.
 func TestOrdinaryExpressionsInACompositeActionsScriptAreClean(t *testing.T) {
 	const bash = "      shell: bash\n"
