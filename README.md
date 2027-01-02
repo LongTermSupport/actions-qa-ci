@@ -75,8 +75,7 @@ Of the project's own actionlint configuration (`.github/actionlint.yaml`, or `.y
 `self-hosted-runner` labels are applied, so `runs-on` is judged against the runners the project
 declares. An ignore there would suppress findings with no recorded justification, so the lane hands
 actionlint a configuration it writes itself, holding those labels and nothing else. A malformed
-file fails the lane. Suppression belongs in the project record, which this build reads and checks but does not
-yet apply, so a finding is fixed. The lane must be run from the repository root, which holds `.git` and
+file fails the lane. Suppression belongs in the project record, as an exception. The lane must be run from the repository root, which holds `.git` and
 `.github/workflows`, and refuses to run anywhere else: actionlint resolves local actions and
 reusable workflows from the project it finds, and from a directory without both it would find a
 different one.

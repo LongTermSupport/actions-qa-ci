@@ -252,7 +252,7 @@ func open(text string) bool {
 		switch {
 		case opens[i]:
 			cases++
-		case closes[i]:
+		case closes[i] && cases > 0: // an esac whose case was not seen closes none
 			cases--
 		case r == '(':
 			depth++
