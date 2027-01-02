@@ -28,15 +28,19 @@
 #   4. Provisions the relay binary through the clone's own
 #      scripts/install/relay_provision.sh, the step install and upgrade run
 #      (Plan 00608): the binary built or downloaded for the tag, and the
-#      forwarders regenerated for the transport. A failure WARNS and never
-#      aborts: the bash transport still enforces every rule. Nothing is done
-#      when daemon.transport.relay_enabled is false.
+#      forwarders regenerated for the transport. A failure never aborts or
+#      rolls back the sync (the bash transport still enforces every rule), but
+#      it is loud: the step's stdout and stderr are printed, the closing lines
+#      repeat it, and provision exits 4 instead of 0. Nothing is done when
+#      daemon.transport.relay_enabled is false.
 #   5. Starts the daemon through init.sh, as a hook would.
 #
 # A clone at the expected version gets the relay step too, but only when its
-# binary is missing or defective (relay_deploy --check). A synced clone gets it
+# binary is missing, defective or not recorded as deployed for $TAG
+# (relay_deploy --check --version-tag), so a rerun retries a failed step. A synced clone gets it
 # for the new tag. A --background run never builds or downloads: it reports a
-# missing relay and names `hooks-daemon transport on`.
+# missing or defective relay and names `hooks-daemon transport on`, or a stale
+# but working one and names `bash .claude/provision.sh`, which updates it.
 #
 # A clone that is already there is SYNCED to the expected version instead
 # (a pull changed daemon.expected_version, so the gitignored clone is behind or
@@ -87,6 +91,8 @@
 #
 
 set -euo pipefail
+# A git hook names its own repository in these, and they win over git -C.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 # The trusted clone source. Keep equal to DAEMON_REPO in install.sh (a test
 # asserts it). Deliberately not overridable.
@@ -111,7 +117,7 @@ _provision_fail() {
 # No daemon is provisioned or installed inside a LINKED git worktree (one made
 # by `git worktree add`): its hooks come from the main checkout's install
 # (GitHub issue #597). This block is carried byte-identical in provision.sh,
-# install.sh, scripts/upgrade.sh, the skill's install.sh and init.sh, because
+# install.sh, scripts/upgrade.sh, the skill's install.sh, init.sh and bin/hooks-daemon, because
 # each is fetched or deployed standalone and cannot source another;
 # tests/integration/test_linked_worktree_refusal.py pins that.
 
@@ -119,10 +125,13 @@ _provision_fail() {
 # checkout, when <dir> is inside a linked worktree: its git directory differs
 # from the common directory every worktree shares. A plain checkout, the main
 # worktree, a directory outside a repository and a host without git return 1.
+# git's own GIT_* variables are dropped for that one call: a git hook exports
+# them (GIT_DIR overrides -C), so a hook in a worktree would otherwise make
+# every directory, the main checkout included, read as that worktree (#1040).
 _hooks_daemon_linked_worktree_main() {
     local _dirs _git_dir _common_dir
     command -v git > /dev/null || return 1
-    _dirs="$(git -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir 2>&1)" || return 1
+    _dirs="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir 2>&1)" || return 1
     { IFS= read -r _git_dir && IFS= read -r _common_dir; } <<< "$_dirs" || return 1
     [ "${_git_dir:0:1}" = "/" ] || return 1
     [ "${_common_dir:0:1}" = "/" ] || return 1
@@ -704,7 +713,7 @@ _provision_gate() (
 
 # The target as a clone of its own in the stage, the one tag fetched from the
 # fixed URL. Nothing of the live clone, its git directory included, is written.
-# A stage an earlier, killed sync left behind is replaced. Fails, and exits,
+# A stage a killed sync or a stop for the reading left is replaced. Fails, and exits,
 # when the tag cannot be fetched or does not name its own version.
 _provision_stage_target() {
     local -a stage_git=(git -C "$SYNC_STAGE_DIR")
@@ -964,10 +973,11 @@ _provision_sync_clone() {
     local gate_status=0
     _provision_gate || gate_status=$?
     if [[ "$gate_status" -eq "$GATE_NEEDS_ACKNOWLEDGEMENT" ]]; then
-        _provision_stage_remove
+        # The stage holds the documents just listed; the next sync replaces it.
         _provision_say ""
         _provision_say "PROVISION STOPPED before changing anything: the target release asks for its reading list to be confirmed."
         _provision_say "The clone is still at v$PRESENT_VERSION; no venv was built and the daemon was not stopped."
+        _provision_say "The documents stay in $SYNC_STAGE_DIR until the next run of this script."
         exit "$GATE_NEEDS_ACKNOWLEDGEMENT"
     elif [[ "$gate_status" -ne 0 ]]; then
         _provision_sync_abort "the pre-deploy gate of $TAG could not decide (its output is above)."
@@ -1023,12 +1033,22 @@ _UPGRADE_LOCK_HOLDER=""
 _UPGRADE_LOCK_REC=""
 _UPGRADE_LOCK_CREATE_ERR=""
 
+# _git_answers_for_another <dir> - succeeds when <dir> has a .git that git cannot
+# use, so that git answers for the repository around <dir> instead.
+_git_answers_for_another() {
+    local _prefix
+    [[ -e "$1/.git" || -L "$1/.git" ]] || return 1
+    _prefix="$(git -C "$1" rev-parse --show-prefix 2> /dev/null)" || return 1
+    [[ -n "$_prefix" ]]
+}
+
 # _upgrade_lock_path <project-root> - the lock file: inside the git common
 # directory (shared by every worktree, never tracked, never in git status),
-# else <root>/.claude/ for a project that is not a repository.
+# else <root>/.claude/ for a project without a repository that git can use.
 _upgrade_lock_path() {
     local _root="$1" _common _resolved
-    if _common="$(git -C "$_root" rev-parse --git-common-dir 2>&1)"; then
+    if ! _git_answers_for_another "$_root" \
+        && _common="$(git -C "$_root" rev-parse --git-common-dir 2>&1)"; then
         case "$_common" in
             /*) ;;
             *) _common="$_root/$_common" ;;
@@ -1534,6 +1554,10 @@ _provision_background_finish() {
             _provision_background_record synced \
                 "moved from v$PRESENT_VERSION to $TAG and restarted${SYNC_VENV_NOTE:+; $SYNC_VENV_NOTE}"
             ;;
+        "$RELAY_STEP_FAILED_EXIT_CODE")
+            _provision_background_record synced \
+                "moved from v$PRESENT_VERSION to $TAG and restarted; the relay binary step FAILED (see this log), rerun provision.sh to retry it${SYNC_VENV_NOTE:+; $SYNC_VENV_NOTE}"
+            ;;
         "$GATE_NEEDS_ACKNOWLEDGEMENT")
             _provision_background_record needs-reading \
                 "$TAG asks for its upgrade guides to be read and confirmed before it is deployed; nothing was changed"
@@ -1602,10 +1626,25 @@ _PROVISION_RELAY_FAILED=false
 _PROVISION_FORWARDERS_CHANGED=false
 readonly RELAY_CHECK_MISSING_EXIT_CODE=3
 readonly RELAY_CHECK_OLD_CLI_EXIT_CODE=2
+# Present and working, but deployed for another tag (or no marker): mirrors
+# RELAY_STALE_EXIT_CODE in install/relay_deploy.py.
+readonly RELAY_CHECK_STALE_EXIT_CODE=4
+# Set when the relay step failed while the binary already in place still works,
+# so the closing advice names provision (which retries) rather than transport on.
+_PROVISION_RELAY_OLD_SERVES=false
+# provision's own exit status when the relay step failed (issue 968): the sync or
+# build is kept and the run still finishes, but the status is no longer 0, so a
+# caller that gates on it sees the failure. Distinct from 1 (provision failed),
+# 3 (the gate needs the reading list read) and 75 (the lock is held).
+readonly RELAY_STEP_FAILED_EXIT_CODE=4
 
 # The tracked forwarders' state, to tell whether the relay step rewrote them.
 _provision_hooks_state() {
     local state="" content=""
+    if _git_answers_for_another "$PROJECT_PATH"; then
+        (cd "$PROJECT_PATH/.claude/hooks" && cksum -- *)
+        return 0
+    fi
     if ! state="$(git -C "$PROJECT_PATH" status --porcelain -- .claude/hooks 2> /dev/null)"; then
         state=""
     fi
@@ -1635,6 +1674,13 @@ _provision_relay_provision() {
         _ "$helper" "$python_cmd" "$DAEMON_DIR" "$PROJECT_PATH" "$TAG" || rc=$?
     if ((rc != 0)); then
         _PROVISION_RELAY_FAILED=true
+        # An untagged check judges usability only: 0 means an older binary still serves.
+        # Deliberately not the helper's _relay_old_binary_serves: the helper sourced
+        # above may be an older clone's, which lacks that function.
+        if "$python_cmd" -m claude_code_hooks_daemon.install.relay_deploy --check \
+            --daemon-dir "$DAEMON_DIR" --project-root "$PROJECT_PATH" > /dev/null; then
+            _PROVISION_RELAY_OLD_SERVES=true
+        fi
     fi
     after="$(_provision_hooks_state)"
     if [[ "$before" != "$after" ]]; then
@@ -1646,15 +1692,17 @@ _provision_relay_provision() {
 # Is the relay binary missing or defective? $1 is the venv interpreter. Prints
 # the CLI's answer. Returns 0 when it is, 1 when it is not, 2 when the clone's
 # CLI cannot say (argparse rejects --check on a release before it: the caller then
-# provisions), and 3 when the check itself failed (the output says why).
+# provisions), 3 when the check itself failed (the output says why), and 4 when the
+# binary works but was deployed for another tag (the output says which).
 _provision_relay_needed() {
     local python_cmd="$1" rc=0
     "$python_cmd" -m claude_code_hooks_daemon.install.relay_deploy --check \
-        --daemon-dir "$DAEMON_DIR" --project-root "$PROJECT_PATH" 2>&1 || rc=$?
+        --daemon-dir "$DAEMON_DIR" --project-root "$PROJECT_PATH" --version-tag "$TAG" 2>&1 || rc=$?
     case "$rc" in
         0) return 1 ;;
         "$RELAY_CHECK_MISSING_EXIT_CODE") return 0 ;;
         "$RELAY_CHECK_OLD_CLI_EXIT_CODE") return 2 ;;
+        "$RELAY_CHECK_STALE_EXIT_CODE") return 4 ;;
         *) return 3 ;;
     esac
 }
@@ -1677,10 +1725,13 @@ _provision_relay_ensure() {
             _provision_say "$answer"
             _provision_say "The relay is on, but its binary is not usable, so hooks run on the slower fallback transport. A background run does not build or download it."
             _provision_say "Provision it by running: $DAEMON_DIR/bin/hooks-daemon transport on"
+        elif ((needed == 4)); then
+            _provision_say "$answer"
+            _provision_say "The relay binary in place still works; it was deployed for another version. A background run does not build or download, so a foreground provision updates it: bash .claude/provision.sh"
         fi
         return 0
     fi
-    if ((needed == 0)); then
+    if ((needed == 0 || needed == 4)); then
         _provision_say "$answer"
     fi
     _provision_relay_provision "$python_cmd"
@@ -1710,15 +1761,38 @@ _provision_relay_after_build() {
 # thing read, and what the run did to tracked files, truthfully.
 _provision_closing_notes() {
     if [[ "$_PROVISION_RELAY_FAILED" == true ]]; then
-        _provision_say "WARNING: the relay binary is NOT provisioned (the banner above says why)."
-        _provision_say "Hooks run on the slower bash transport; every rule is still enforced."
-        _provision_say "To fix it, run: $DAEMON_DIR/bin/hooks-daemon transport on"
+        if [[ "$_PROVISION_RELAY_OLD_SERVES" == true ]]; then
+            _provision_say "WARNING: the relay binary step FAILED, so the relay binary was not updated (the output above says why)."
+            _provision_say "The older relay binary already in place still serves hooks; every rule is still enforced. The daemon sync itself is kept."
+            _provision_say "To update it, fix the error above, then run: bash .claude/provision.sh"
+        else
+            _provision_say "WARNING: the relay binary step FAILED, so the relay binary is NOT provisioned (the output above says why)."
+            _provision_say "Hooks run on the slower bash transport; every rule is still enforced. The daemon sync itself is kept."
+            _provision_say "To fix it, run: $DAEMON_DIR/bin/hooks-daemon transport on"
+        fi
+        _provision_say "Running provision again retries the relay step; this run exits $RELAY_STEP_FAILED_EXIT_CODE because of it."
     fi
     if [[ "$_PROVISION_FORWARDERS_CHANGED" == true ]]; then
         _provision_say "Note: the relay step regenerated tracked forwarders under .claude/hooks/ (see git status); commit them."
     elif [[ "${1:-}" == --says-no-tracked-change ]]; then
         _provision_say "No tracked file was changed."
     fi
+}
+
+# The run's exit status: 0, or RELAY_STEP_FAILED_EXIT_CODE when the relay step failed.
+_provision_exit_status() {
+    if [[ "$_PROVISION_RELAY_FAILED" == true ]]; then
+        return "$RELAY_STEP_FAILED_EXIT_CODE"
+    fi
+    return 0
+}
+
+# Ends the run with that status. The script's own last line calls
+# _provision_exit_status and falls off the end instead, so the end of the script
+# stays reachable and the EXIT trap of a background sync is seen to run.
+_provision_finish() {
+    _provision_exit_status || exit "$?"
+    exit 0
 }
 
 # The clone is at the expected version. That says nothing about its venv, which a
@@ -1756,6 +1830,7 @@ _provision_equal_version() {
 # ------------------------------------------------------------------
 # Step 2: is this a fresh checkout?
 # ------------------------------------------------------------------
+SYNC_WITHOUT_VENV=false
 if _daemon_clone_present; then
     # The resolved interpreter must also exist on disk, so it is judged as well
     # as the status of _resolve_python_cmd.
@@ -1763,7 +1838,17 @@ if _daemon_clone_present; then
     if ! _resolve_python_cmd; then
         PYTHON_CMD=""
     fi
-    if [[ -n "$PYTHON_CMD" && -f "$PYTHON_CMD" ]]; then
+    if [[ ! -f "$PYTHON_CMD" && ! -f "$DAEMON_DIR/bin/hooks-daemon" ]]; then
+        # A clone from before the wrapper has no command that could build its venv
+        # (GitHub #834). A sync needs neither, so it is the repair.
+        if ! PRESENT_VERSION="$(_clone_version)" || [[ "$PRESENT_VERSION" == "$VERSION" ]]; then
+            _provision_fail "a daemon clone is already here, with no venv for this project path and no bin/hooks-daemon to build one." \
+                "Move $DAEMON_DIR aside, then run this again: it installs $TAG afresh."
+        fi
+        _provision_say "The daemon clone has no venv for this project path and no bin/hooks-daemon to build one: replacing it."
+        SYNC_WITHOUT_VENV=true
+    fi
+    if [[ "$SYNC_WITHOUT_VENV" == true || (-n "$PYTHON_CMD" && -f "$PYTHON_CMD") ]]; then
         if ! PRESENT_VERSION="$(_clone_version)"; then
             _provision_fail "a daemon clone is already here, but its version.py cannot be read, so it cannot be compared with $TAG." \
                 "Repair it first: $DAEMON_DIR/bin/hooks-daemon repair" \
@@ -1772,7 +1857,7 @@ if _daemon_clone_present; then
         if [[ "$PRESENT_VERSION" == "$VERSION" ]]; then
             _provision_equal_version "$PYTHON_CMD"
             _provision_closing_notes
-            exit 0
+            _provision_finish
         fi
         if [[ "$BACKGROUND" == true ]]; then
             _provision_background_claim
@@ -1784,7 +1869,7 @@ if _daemon_clone_present; then
             trap '_upgrade_lock_release' EXIT
         fi
         _provision_sync_clone
-        exit 0
+        _provision_finish
     fi
     _provision_fail "a daemon clone is already here, but no venv resolves for this project path." \
         "That is a different repair, and it keeps the clone: run" \
@@ -1910,3 +1995,4 @@ else
     _provision_say "call this daemon yet. That file is tracked and belongs to the project;"
     _provision_say "restore it from git or ask whoever maintains the project."
 fi
+_provision_exit_status

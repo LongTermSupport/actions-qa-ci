@@ -237,7 +237,7 @@ if TYPE_CHECKING:
 # (see CLAUDE/development/RELEASING.md). Display-only for the banner and the
 # runtime status file; staleness detection (Plan 00164 Phase 3) uses a content
 # hash of THIS file so it is correct even between version bumps.
-__version__ = "3.88.14"
+__version__ = "3.88.15"
 
 # Absolute path to THIS running script — hashed for staleness detection so the
 # daemon can tell when the on-disk supervisor differs from the running one.
@@ -2433,7 +2433,7 @@ _TOP_FAMILY_RANK = max(_MODEL_FAMILY_RANKS.values())
 # sessions' worth of wall-clock. The real gate is therefore the injection
 # choke point itself (idle + empty input box = the flagged turn is over), so
 # the default extra delay is ZERO: restore fires on the first injectable
-# tick after the downgrade (turn-gated, not time-gated). A positive
+# tick after the downgrade (joseph: turn-gated, not time-gated). A positive
 # CCY_MODEL_RESTORE_SECONDS adds an optional extra quiet delay on top;
 # "off" (or any negative value) disables auto-restore entirely.
 _MODEL_COMMAND = "/model"

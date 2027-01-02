@@ -41,8 +41,21 @@ next tool call.
 
 ## Syncing a clone that is already there
 
-A clone already at the expected version is left alone ("already at vX.Y.Z").
-Otherwise, for a newer or an older expected version:
+A clone already at the expected version is left alone ("already at vX.Y.Z"),
+except for the relay binary: when it is missing, defective or not recorded as
+deployed for that version (`hooks-relay.version`), the relay step runs again.
+
+The relay binary step never aborts or rolls back a sync, but when it fails it is
+loud: its stdout and stderr are printed (a step that printed nothing says so and
+names the `relay_deploy` command to rerun), and provision exits 4 instead of 0.
+Running provision again retries it. When an older relay binary still works, the
+closing lines name `bash .claude/provision.sh` as the fix (`transport on` only
+redeploys a missing or defective binary). `relay_deploy --check --version-tag`
+exits 4 for such a stale-but-working binary (3 is missing or defective); a
+background sync reports it as deployed for another version and leaves updating
+it to a foreground provision.
+
+For a clone at another version, for a newer or an older expected version:
 
 1. It refuses, changing nothing, when the clone is not a git checkout, its
    `origin` is not the fixed URL, or it has tracked changes or files outside
@@ -53,8 +66,9 @@ Otherwise, for a newer or an older expected version:
    clone, its git directory included, is written while the old daemon serves.
 3. It runs the target release's own pre-deploy gate from the stage, the one
    `upgrade` runs. If the gate wants its reading list confirmed, it prints the
-   listing and stops; read it, then re-run with
-   `--skip-reading-confirmation=<digest>` (the digest it printed). A target that
+   listing and stops; the listed documents stay in the stage. Read them, then
+   re-run with `--skip-reading-confirmation=<digest>` (the digest it printed); the
+   re-run replaces the stage. A target that
    predates the gate has none to run.
 4. It builds the target's venv in the stage with the target's own
    `scripts/venv_bootstrap.sh`, then rebinds it to the live path: the venv is
