@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.9 — 2027-01-02
+
 ### Changed
 
 - Breaking: a composite action that hands `actions/github-script` a `script` with input anyone can
