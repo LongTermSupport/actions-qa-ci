@@ -9,6 +9,10 @@
   output the jobs needing the gate ignore can newly be.
 - `actionsqaci.scopedRun` no longer takes a `)` of a `case` pattern or of quoted text for the end of
   the substitution that runs `actions-qa scope`, nor a quoted `(` for one that keeps it open.
+- A composite action whose `using` is written as `!!binary` is now reported as unreadable instead of
+  being passed over.
+- The rule pages of the actionlint and ShellCheck findings no longer say that no exception can be
+  recorded.
 
 ## 0.8.7 — 2027-01-02
 

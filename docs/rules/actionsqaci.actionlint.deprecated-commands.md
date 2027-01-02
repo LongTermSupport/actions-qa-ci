@@ -23,8 +23,7 @@ steps:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification.
-The project record is not part of this build yet, so no exception can be recorded today: use the
-environment files.
+Use the environment files before asking for one.
 
 ## Upstream
 

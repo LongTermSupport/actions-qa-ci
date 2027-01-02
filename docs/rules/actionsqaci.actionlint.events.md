@@ -22,9 +22,8 @@ on:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification
-that names the event GitHub added after the pinned actionlint release. The project record is not
-part of this build yet, so no exception can be recorded today: use an event the pinned release
-knows.
+that names the event GitHub added after the pinned actionlint release. Otherwise use an event the
+pinned release knows.
 
 ## Upstream
 

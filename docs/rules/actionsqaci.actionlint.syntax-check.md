@@ -29,8 +29,7 @@ jobs:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification
-that names why the file is meant to be invalid. The project record is not part of this build yet, so
-no exception can be recorded today: fix the file.
+that names why the file is meant to be invalid. Otherwise fix the file.
 
 ## Upstream
 

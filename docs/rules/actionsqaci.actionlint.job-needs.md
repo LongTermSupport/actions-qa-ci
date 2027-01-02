@@ -27,8 +27,7 @@ jobs:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification.
-The project record is not part of this build yet, so no exception can be recorded today: name a job
-that exists.
+Name a job that exists before asking for one.
 
 ## Upstream
 

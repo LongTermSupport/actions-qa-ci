@@ -24,8 +24,7 @@ steps:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification.
-The project record is not part of this build yet, so no exception can be recorded today: fix the
-reference.
+Fix the reference before asking for one.
 
 ## Upstream
 

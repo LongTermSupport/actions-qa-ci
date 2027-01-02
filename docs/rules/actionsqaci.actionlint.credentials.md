@@ -24,8 +24,7 @@ container:
 
 There is no reason to put a real password in a workflow. A value that is public by design, such as a
 documented read-only token, is recorded in the project record with the file, this identifier and a
-justification naming why it is public. The project record is not part of this build yet, so no
-exception can be recorded today: use a secret.
+justification naming why it is public. Otherwise use a secret.
 
 ## Upstream
 

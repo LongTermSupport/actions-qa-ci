@@ -52,8 +52,7 @@ steps:
 ## Exceptions
 
 An exception is recorded in the project record with the file, the exact code identifier and a
-justification that names why the construction cannot be changed. The project record is not part
-of this build yet, so no exception can be recorded today: change the script.
+justification that names why the construction cannot be changed. Otherwise change the script.
 
 ## Upstream
 

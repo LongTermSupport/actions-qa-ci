@@ -24,8 +24,7 @@ jobs:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification.
-The project record is not part of this build yet, so no exception can be recorded today: pass what
-the callee declares.
+Pass what the callee declares before asking for one.
 
 ## Upstream
 
