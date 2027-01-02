@@ -4,6 +4,9 @@
 
 ### Changed
 
+- A composite action step whose `shell` cannot be read still has its script checked, so it can newly
+  report a ShellCheck finding; every unreadable part of a step is reported, not only the first. An
+  action or a `runs` that is not a mapping is said to be so.
 - Breaking: `actionsqaci.eventConcurrencyKey` can newly fail. A group that can cancel a run in
   progress and writes `github.workflow_ref`, `github.workflow_sha`, `github.event.action`,
   `github.event.compare` or `github.event.pusher` as the whole of a `${{ }}` is now a finding: the
