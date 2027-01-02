@@ -125,6 +125,54 @@ func TestTheStepsBesideAnUnreadableOneAreStillChecked(t *testing.T) {
 	}
 }
 
+// What cannot be read is said in the words of the file, not in the program's types.
+func TestAnUnreadableActionIsDescribedInTheFilesWords(t *testing.T) {
+	for name, c := range map[string]struct{ text, want string }{
+		"runs that is text":    {"name: a\ndescription: d\nruns: composite\n", "runs is not a mapping"},
+		"runs that is a list":  {"name: a\ndescription: d\nruns: [composite]\n", "runs is not a mapping"},
+		"an action of a list":  {"- name: a\n", "the action is not a mapping"},
+		"an action of a value": {"composite\n", "the action is not a mapping"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": c.text})
+
+			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+			if got.code != cli.ExitFindings || !strings.Contains(got.stdout, c.want) || strings.Contains(got.stdout, "struct {") {
+				t.Errorf("exit = %d, want %d saying %q; stdout %q, stderr %q", got.code, cli.ExitFindings, c.want, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
+// A part of a step that cannot be read does not leave the rest of that step unread.
+func TestAStepWithAnUnreadableShellStillHasItsScriptChecked(t *testing.T) {
+	const head = "name: a\ndescription: d\nruns:\n  using: composite\n  steps:\n"
+	const script = "run: rm -rf \"$DIR/\"*\n"
+	for name, c := range map[string]struct {
+		text string
+		want []string
+	}{
+		"the shell after the script":  {head + "    - " + script + "      shell: [bash]\n", []string{"actionsqaci.shellcheck.SC2115", "the shell of the step is not a string"}},
+		"the shell before the script": {head + "    - shell: [bash]\n      " + script, []string{"actionsqaci.shellcheck.SC2115", "the shell of the step is not a string"}},
+		"both unreadable":             {head + "    - shell: [bash]\n      run: [echo]\n", []string{"the shell of the step is not a string", "the run of the step is not a string"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": c.text})
+
+			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+			for _, want := range c.want {
+				if got.code != cli.ExitFindings || !strings.Contains(got.stdout, want) {
+					t.Errorf("exit = %d, want %d with %q; stdout %q, stderr %q", got.code, cli.ExitFindings, want, got.stdout, got.stderr)
+				}
+			}
+		})
+	}
+}
+
 // The shell of a composite action is held to what the shell of a workflow step is (issue 77).
 func TestShellInACompositeActionIsCheckedByShellCheck(t *testing.T) {
 	for _, path := range []string{"action.yml", ".github/actions/a/action.yml"} {
