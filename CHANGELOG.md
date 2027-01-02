@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.8 — 2027-01-02
+
 ### Fixed
 
 - `actionsqaci.scopedRun` reads a script past the line where it chooses work by the scope answer, so
