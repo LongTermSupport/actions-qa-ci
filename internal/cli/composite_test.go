@@ -218,7 +218,7 @@ func TestEachExpressionOfACompositeActionIsJudgedByItself(t *testing.T) {
 		text   string
 		places []string
 	}{
-		"after an input, same line":    {oneStepAction(block+`echo "${{ inputs.title }}" "`+title+`"`, bash), []string{"(script line 1, column 28)"}},
+		"after an input, same line":    {oneStepAction(block+`echo "${{ inputs.title }}" "`+title+`"`, bash), []string{"(script line 1, column 29)"}},
 		"after an input, a later line": {oneStepAction(block+"echo \"${{ inputs.title }}\"\n        echo \""+title+`"`, bash), []string{"(script line 2, column 7)"}},
 		"after another step's output":  {oneStepAction(block+`echo "${{ steps.a.outputs.v }}" "`+title+`"`, bash), []string{"(script line 1, column 34)"}},
 		"after one that does not parse": {
