@@ -10,6 +10,15 @@
 - `actionsqaci.scopedRun` no longer takes a `)` of a `case` pattern or of quoted text for the end of
   the substitution that runs `actions-qa scope`, nor a quoted `(` for one that keeps it open.
 
+## 0.8.7 — 2027-01-02
+
+### Changed
+
+- Breaking: a composite action whose `run:` script writes input anyone can choose (an issue's title,
+  a branch name) into itself through `${{ }}` is now a finding,
+  `actionsqaci.actionlint.expression`, one for each place it is written. Pass the value through
+  `env:` instead.
+
 ## 0.8.6 — 2027-01-02
 
 ### Fixed
