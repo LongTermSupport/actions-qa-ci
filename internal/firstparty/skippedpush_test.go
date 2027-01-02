@@ -114,6 +114,10 @@ func TestEventConcurrencyKeyWhereAPushOffTheDefaultBranchIsSkipped(t *testing.T)
 		"a push-only job in its own group":           {both + gated + "    concurrency: production\n" + other("github.event_name != 'pull_request'", "elsewhere"), 0},
 		"a push-only job and a dependent one":        {both + gated + needing("scope", "github.actor != 'x'") + other("github.event_name != 'pull_request'", "production"), 2},
 
+		// The two ways of writing the branch that give one value are one group.
+		"a push-only job spelling the branch the other way": {both + gated + "    concurrency: qa-${{ github.head_ref || github.ref_name }}\n" + other("github.event_name != 'pull_request'", "qa-${{ github.event.pull_request.head.ref || github.ref_name }}"), 1},
+		"a push-only job in a group of another name":        {both + gated + "    concurrency: qa-${{ github.head_ref || github.ref_name }}\n" + other("github.event_name != 'pull_request'", "docs-${{ github.event.pull_request.head.ref || github.ref_name }}"), 0},
+
 		"the commit before":   {both + group("qa-${{ github.event.before }}", "false") + gated, 1},
 		"the workflow's name": {both + group("qa-${{ github.workflow }}", "false") + gated, 1},
 

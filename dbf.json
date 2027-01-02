@@ -64,7 +64,7 @@
     },
     {
       "id": "scoped-run-publish-jobs-not-judged",
-      "description": "actionsqaci.scopedRun refuses an if: that reads what started the run (github.event_name, github.ref, github.ref_name, github.ref_type, github.head_ref, github.base_ref, github.event.*) only on a job that names the actions-qa scope gate in its needs, and on that job's steps. A job that does not, such as a publish or release job that needs the QA jobs, may decide on the tag or branch by itself; so may a job in a QA workflow with no gate at all, which is reported once for the missing gate. Extra QA work placed in such a job runs outside the named triggers unseen."
+      "description": "actionsqaci.scopedRun refuses an if: that reads what started the run (github.event_name, github.ref, github.ref_name, github.ref_type, github.head_ref, github.base_ref, github.event.*) only on a job that names the actions-qa scope gate in its needs, and on that job's steps. A job that does not, such as a publish or release job that needs the QA jobs, may decide on the tag or branch by itself; so may a job in a QA workflow with no gate at all, which is reported once for the missing gate. Extra QA work placed in such a job runs outside the named triggers unseen. The job that runs actions-qa scope itself is not judged either, so QA work after its scope step may decide on what started the run unseen."
     },
     {
       "id": "workflow-run-condition-not-evaluated",

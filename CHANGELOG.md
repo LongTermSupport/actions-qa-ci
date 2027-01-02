@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.scopedRun` no longer takes a variable captured before the `actions-qa scope` call,
+  in a substitution already closed, for its answer; such a workflow can newly be reported.
+- `actionsqaci.eventConcurrencyKey` reads the two ways of writing a branch's name that give one
+  value as one job group, so a job that shares it with a job of the other run can newly be reported.
+- A composite action's `using` that is not a string is said to be so.
+
 ## 0.8.5 — 2027-01-02
 
 ### Changed

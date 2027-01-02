@@ -366,6 +366,10 @@ func TestTheAnswerIsFollowedByWholeNamesAndLines(t *testing.T) {
 		return "    outputs:\n      scope: ${{ steps.again.outputs." + key + " }}\n"
 	}
 	reader := work("test", "scope", "make test \"$SCOPE\"")
+	// piped is a gate whose script runs the line, then writes the variable to the job's output.
+	piped := func(line, variable string) string {
+		return "  scope:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: |\n          " + line + "\n          echo \"kind=$" + variable + "\" >> \"$GITHUB_OUTPUT\"\n    outputs:\n      scope: ${{ steps.gate.outputs.kind }}\n"
+	}
 	cases := map[string]struct {
 		text     string
 		findings int
@@ -374,6 +378,9 @@ func TestTheAnswerIsFollowedByWholeNamesAndLines(t *testing.T) {
 		"the line of one word without it":     {ownGate("scope") + apart + output("run") + reader, 1},
 		"a variable whose name only begins":   {ownGate("scope") + byEnv + skips, 0},
 		"captured after another substitution": {captured + reader, 0},
+		// What was captured before the answer was asked for is not the answer.
+		"captured before the call":     {piped("count=$(git diff --name-only | tee changed.txt | wc -l); actions-qa scope --event pull_request < changed.txt >> \"$GITHUB_OUTPUT\"", "count") + reader, 1},
+		"captured from a pipe into it": {piped("kind=$(printf '%s' \"$(git diff --name-only)\" | actions-qa scope --event pull_request)", "kind") + reader, 0},
 	}
 	for name, c := range cases {
 		parses(t, name, ownScope+c.text)

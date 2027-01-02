@@ -183,7 +183,7 @@ func sharedAcrossRuns(jobs, job *yaml.Node, group string) bool {
 		other := resolve(jobs.Content[i])
 		_, concurrency := entry(other, "concurrency")
 		theirs, grouped := groupOf(concurrency)
-		if other == job || !grouped || groupAsRead(theirs) != groupAsRead(group) {
+		if other == job || !grouped || oneGroup(theirs) != oneGroup(group) {
 			continue
 		}
 		if (pulls && runsFor(jobs, other, "push", map[*yaml.Node]bool{})) || (pushes && runsFor(jobs, other, "pull_request", map[*yaml.Node]bool{})) {
@@ -192,6 +192,11 @@ func sharedAcrossRuns(jobs, job *yaml.Node, group string) bool {
 	}
 
 	return false
+}
+
+// oneGroup is a group with the ways of writing the branch that give one value written alike.
+func oneGroup(group string) string {
+	return oneBranchValues.ReplaceAllString(groupAsRead(group), "branch")
 }
 
 // groupAsRead is a group as it is matched: as text, with its whitespace removed.
