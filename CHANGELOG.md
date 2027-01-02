@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- A composite action step whose `shell` cannot be read still has its script checked, so it can newly
+  report a ShellCheck finding; every unreadable part of a step is reported, not only the first. An
+  action or a `runs` that is not a mapping is said to be so.
+
 ## 0.8.3 — 2027-01-01
 
 ### Changed

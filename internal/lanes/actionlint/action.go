@@ -152,6 +152,9 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 	var action struct {
 		Runs yaml.Node `yaml:"runs"`
 	}
+	if top := followed(document.Content[0]); top.Kind != yaml.MappingNode && !isNull(top) {
+		return nil, []fault{faultAt(document.Content[0], "the action is not a mapping")}
+	}
 	if err := document.Decode(&action); err != nil {
 		return nil, []fault{faultAt(document.Content[0], "the action cannot be read: "+err.Error())}
 	}
@@ -161,6 +164,9 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 	var runs struct {
 		Using string    `yaml:"using"`
 		Steps yaml.Node `yaml:"steps"`
+	}
+	if followed(&action.Runs).Kind != yaml.MappingNode {
+		return nil, []fault{faultAt(&action.Runs, "runs is not a mapping")}
 	}
 	if err := action.Runs.Decode(&runs); err != nil {
 		return nil, []fault{faultAt(&action.Runs, "runs cannot be read: "+err.Error())}
@@ -177,9 +183,8 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 	var faults []fault
 	for _, node := range list.Content {
 		step, bad := readStep(node)
-		if bad != nil {
-			faults = append(faults, *bad)
-		} else if strings.TrimSpace(step.Run) != "" {
+		faults = append(faults, bad...)
+		if strings.TrimSpace(step.Run) != "" {
 			steps = append(steps, step)
 		}
 	}
@@ -187,14 +192,14 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 	return steps, faults
 }
 
-// readStep is one step of a composite action, or what in it cannot be read.
-func readStep(node *yaml.Node) (scriptStep, *fault) {
+// readStep is one step of a composite action, and what in it cannot be read. A part that cannot
+// be read does not leave the rest unread.
+func readStep(node *yaml.Node) (scriptStep, []fault) {
 	var step scriptStep
+	var faults []fault
 	mapping := followed(node)
 	if mapping.Kind != yaml.MappingNode {
-		bad := faultAt(node, "the step is not a mapping")
-
-		return step, &bad
+		return step, []fault{faultAt(node, "the step is not a mapping")}
 	}
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		key, value := mapping.Content[i], followed(mapping.Content[i+1])
@@ -202,9 +207,9 @@ func readStep(node *yaml.Node) (scriptStep, *fault) {
 			continue
 		}
 		if value.Kind != yaml.ScalarNode {
-			bad := faultAt(key, fmt.Sprintf("the %s of the step is not a string", key.Value))
+			faults = append(faults, faultAt(key, fmt.Sprintf("the %s of the step is not a string", key.Value)))
 
-			return step, &bad
+			continue
 		}
 		if key.Value == "shell" {
 			step.Shell = value.Value
@@ -213,7 +218,7 @@ func readStep(node *yaml.Node) (scriptStep, *fault) {
 		}
 	}
 
-	return step, nil
+	return step, faults
 }
 
 // isNull says whether a node is nothing. A null tag on a collection does not empty it.
