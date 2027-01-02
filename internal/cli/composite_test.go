@@ -322,6 +322,95 @@ func TestWhatElseACompositeActionHandsAnActionIsNotReadAsAScript(t *testing.T) {
 	}
 }
 
+// A script that holds no expression has still been looked at, so its action is not said to be
+// unanalysed.
+func TestAGithubScriptWithNoExpressionIsNotNamedAsUnanalysed(t *testing.T) {
+	t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+	repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": scriptAction(githubScript, "script", `core.info("hello")`)})
+
+	got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+	if got.code != cli.ExitOK || !strings.Contains(got.stderr, "only the scripts are checked in action.yml") || strings.Contains(got.stderr, "no lane") {
+		t.Errorf("exit = %d, want %d; stderr %q", got.code, cli.ExitOK, got.stderr)
+	}
+}
+
+// ShellCheck is needed only where there is shell for it to read.
+func TestShellcheckIsNeededOnlyForAnActionWithARunStep(t *testing.T) {
+	for name, c := range map[string]struct {
+		text   string
+		needed bool
+	}{
+		"a github-script step alone": {scriptAction(githubScript, "script", `core.info("hello")`), false},
+		"a run step":                 {oneStepAction("echo hi", "      shell: bash\n"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", t.TempDir())
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": c.text})
+
+			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+			asked := got.code != cli.ExitOK && strings.Contains(got.stderr, "cannot use the pinned ShellCheck")
+			if asked != c.needed || (!c.needed && got.code != cli.ExitOK) {
+				t.Errorf("exit = %d, ShellCheck needed = %v, want %v; stdout %q, stderr %q", got.code, asked, c.needed, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
+// A script that is not a string is one fault, however the action's name is written.
+func TestAWorkflowsScriptThatIsNotAStringIsReportedOnce(t *testing.T) {
+	const sha = "@60a0d83039c74a4aee543508d2ffcb1c3799cdea"
+	for name, script := range map[string]string{
+		"a list on the key's line":     " [a, b]\n",
+		"a list on the lines after":    "\n            - a\n            - b\n",
+		"a mapping on the lines after": "\n            a: b\n",
+	} {
+		for _, action := range []string{"actions/github-script", "Actions/GitHub-Script"} {
+			t.Run(action+", "+name, func(t *testing.T) {
+				t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+				text := "on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: " + action + sha +
+					"\n        with:\n          script:" + script
+				repository(t, map[string]string{workflowPath: text})
+
+				got := runWith(t, realEnv(t, nil), "check", "-t", "actionlint", "--format", "agent")
+
+				if got.code != cli.ExitFindings || !strings.Contains(got.stdout, "actionsqaci.actionlint.syntax-check") || !strings.HasSuffix(got.stdout, "1 finding\n") {
+					t.Errorf("exit = %d, want %d with one syntax-check finding; stdout %q, stderr %q", got.code, cli.ExitFindings, got.stdout, got.stderr)
+				}
+			})
+		}
+	}
+}
+
+// GitHub reads an action's name in any case, so a workflow's github-script script is judged however
+// the action is written, and once.
+func TestAWorkflowsGithubScriptIsJudgedInAnyCaseOfTheActionsName(t *testing.T) {
+	const sha = "@60a0d83039c74a4aee543508d2ffcb1c3799cdea"
+	for name, action := range map[string]string{
+		"as written":  "actions/github-script" + sha,
+		"in capitals": "Actions/GitHub-Script" + sha,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			text := "on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: " + action +
+				"\n        with:\n          script: core.info(\"${{ github.event.pull_request.title }}\")\n"
+			repository(t, map[string]string{workflowPath: text})
+
+			for _, args := range [][]string{
+				{"check", "-t", "actionlint", "--format", "agent"},
+				{"rule", "--format", "agent", "actionsqaci.actionlint.expression", workflowPath},
+			} {
+				got := runWith(t, realEnv(t, nil), args...)
+
+				if got.code != cli.ExitFindings || !strings.Contains(got.stdout, workflowPath+":9:") || !strings.HasSuffix(got.stdout, "1 finding\n") {
+					t.Errorf("%s: exit = %d, want %d with one finding at line 9; stdout %q, stderr %q", args[0], got.code, cli.ExitFindings, got.stdout, got.stderr)
+				}
+			}
+		})
+	}
+}
+
 // What an action is given, or reads of its own run, is no untrusted input: only that is reported.
 func TestOrdinaryExpressionsInACompositeActionsScriptAreClean(t *testing.T) {
 	const bash = "      shell: bash\n"

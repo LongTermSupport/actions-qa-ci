@@ -85,8 +85,9 @@ actionlint's integration, and reports each finding as `actionsqaci.shellcheck.SC
 codes share the page `docs/rules/actionsqaci.shellcheck.md`. Only `error` and `warning` findings
 are reported by default. The ShellCheck binary is the one pinned in `internal/toolchain/manifest.json`
 by sha256, looked for beside the program (or in the directory named by `ACTIONS_QA_CI_TOOLS_DIR`)
-and verified before every run; one that is missing or differs fails the lane with exit 3, and a
-ShellCheck on `PATH` is never used. In a development checkout, `go run ./cmd/actions-qa-dev fetch
+and verified before every run that has shell to check (a composite action with no `run:` step has
+none); one that is missing or differs fails the lane with exit 3, and a ShellCheck on `PATH` is
+never used. In a development checkout, `go run ./cmd/actions-qa-dev fetch
 bin` downloads it, and `ACTIONS_QA_CI_TOOLS_DIR=$PWD/bin` points the program at it. pyflakes
 integration is not enabled.
 

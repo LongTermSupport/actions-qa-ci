@@ -288,14 +288,16 @@ func TestAProcessTheLaneProcessLeftBehindDiesWithIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for !gone(t, pid) && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !gone(t, pid) {
-		if killErr := syscall.Kill(pid, syscall.SIGKILL); killErr != nil {
-			t.Error(killErr)
+	for !gone(t, pid) {
+		if time.Now().After(deadline) {
+			if killErr := syscall.Kill(pid, syscall.SIGKILL); killErr != nil {
+				t.Error(killErr)
+			}
+			t.Errorf("process %d, started by the lane process, is still running after the lane ended", pid)
+
+			return
 		}
-		t.Errorf("process %d, started by the lane process, is still running after the lane ended", pid)
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
