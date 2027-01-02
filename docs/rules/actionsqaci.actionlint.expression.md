@@ -7,8 +7,9 @@ it is written, and uses operands of types the operator accepts. An expression in
 interpolate a context an outside contributor controls (an issue or pull request title, a branch
 name and the like); actionlint reports that as "potentially untrusted" under this identifier.
 
-In a composite action only that last part is reported, on the script of a `run:` step. The action's
-other expressions, and the input it gives an action it `uses:`, are not checked.
+In a composite action only that last part is reported, on the script of a `run:` step, each
+expression by itself, at the step's `run` key with its line and column in the script. The action's
+other faults in expressions, and the input it gives an action it `uses:`, are not checked.
 
 ## Hazard
 
@@ -28,8 +29,8 @@ steps:
 ## Exceptions
 
 An exception is recorded in the project record with the file, this identifier and a justification.
-The project record is not part of this build yet, so no exception can be recorded today: correct the
-expression, and pass untrusted input to a script through `env:` as shown above.
+Correct the expression, and pass untrusted input to a script through `env:` as shown above, before
+asking for one.
 
 ## Upstream
 

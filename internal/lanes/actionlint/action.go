@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	upstream "github.com/rhysd/actionlint"
 	"go.yaml.in/yaml/v4"
 
 	"github.com/LongTermSupport/actions-qa-ci/internal/finding"
@@ -17,13 +16,6 @@ import (
 
 // syntaxKind is actionlint's kind for a file that is not a valid workflow.
 const syntaxKind = "syntax-check"
-
-// expressionKind is actionlint's kind for a ${{ }} expression, and untrusted is how its message
-// says that the expression writes input anyone can choose into a script.
-const (
-	expressionKind = "expression"
-	untrusted      = "potentially untrusted"
-)
 
 // scriptStep is one step of a composite action that has a script, and where its run key is.
 type scriptStep struct {
@@ -92,21 +84,13 @@ func LintAction(path string) (found []finding.Finding, err error) {
 				if reported {
 					found = append(found, f)
 				}
-			case expressionKind:
-				// Only untrusted input: what else actionlint says of an expression here is about
-				// the workflow the step was put into, which has none of the action's inputs or
-				// other steps.
-				if !strings.Contains(e.Message, untrusted) {
-					continue
-				}
-				e.Line, e.Column = step.line, step.column
-				converted, err := Convert(path, []*upstream.Error{e})
-				if err != nil {
-					return nil, err
-				}
-				found = append(found, converted...)
 			}
 		}
+		written, err := untrustedInScript(path, step)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, written...)
 	}
 	finding.Sort(found)
 
