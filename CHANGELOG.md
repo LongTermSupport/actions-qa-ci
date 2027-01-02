@@ -2,13 +2,20 @@
 
 ## Unreleased
 
+### Changed
+
+- Breaking: `actionsqaci.eventConcurrencyKey` can newly fail. A group that can cancel a run in
+  progress and writes `github.workflow_ref`, `github.workflow_sha`, `github.event.action`,
+  `github.event.compare` or `github.event.pusher` as the whole of a `${{ }}` is now a finding: the
+  push run and the pull request run get different groups.
+
 ### Fixed
 
 - `actionsqaci.eventConcurrencyKey` no longer reports the group of a job that cannot run both for a
-  pull request and for a push off the default branch: one that needs a skipped job, or whose `if:`
-  rules one of the two out (`!= 'pull_request'`, a tag, another event, `main` or `master`). Nor does
-  it read two groups as shared where `github.workflow_ref`, `github.workflow_sha`,
-  `github.event.action`, `github.event.compare` or `github.event.pusher` keeps them apart.
+  pull request and for a push off the default branch (one that needs a skipped job, or whose `if:`
+  rules one of the two out: `!= 'pull_request'`, a tag, another event, `main` or `master`), unless
+  another job writes the same group and runs for the other. Nor does it read a group as shared where
+  one of the five contexts above keeps the two apart.
 
 ## 0.8.3 — 2027-01-01
 

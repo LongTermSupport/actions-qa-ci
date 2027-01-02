@@ -23,7 +23,10 @@ var (
 	oneEvent = regexp.MustCompile(`github\.event_name=='(push|pull_request)'`)
 	// differsByEvent are the contexts that do not hold the same value in a push run and in a pull
 	// request run of one branch.
-	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|sha|run_id|run_number|workflow_ref|workflow_sha|event\.(pull_request|number|ref|after|head_commit|action|compare|pusher))\b`)
+	differsByEvent = regexp.MustCompile(`github\.(ref|ref_name|head_ref|base_ref|event_name|sha|run_id|run_number|event\.(pull_request|number|ref|after|head_commit))\b`)
+	// differsAsWritten are more such contexts, counted only where an expression is nothing but
+	// the context: one that compares it, or falls back from it, can give both runs one value.
+	differsAsWritten = regexp.MustCompile(`\$\{\{(github\.(workflow_ref|workflow_sha|event\.(action|compare|pusher(\.[a-z_]+)?)))\}\}`)
 	// oneRunOnly is a conjunct, matched as text with whitespace removed, that only one of the two
 	// runs can meet, or neither.
 	onTagOnly = regexp.MustCompile(`^startswith\(github\.ref,'refs/tags/[^']*'\)$`)
@@ -84,11 +87,14 @@ func CheckEventConcurrencyKey(file string) ([]finding.Finding, error) {
 		if !grouped || judgedForPush {
 			continue
 		}
-		rest := oneBranchValues.ReplaceAllString(asRead(strings.Join(strings.Fields(group), "")), "")
+		rest := oneBranchValues.ReplaceAllString(groupAsRead(group), "")
 		differs := differsByEvent.FindString(rest)
+		if written := differsAsWritten.FindStringSubmatch(rest); differs == "" && written != nil {
+			differs = written[1]
+		}
 		var message string
 		switch {
-		case differs == "" && skips && (owner == top || runsBothWays(jobs, owner)):
+		case differs == "" && skips && (owner == top || runsBothWays(jobs, owner) || sharedAcrossRuns(jobs, owner, group)):
 			message = "a job of this workflow skips a push off the default branch, and a push and a pull request of one branch share this concurrency group, so the run that skips can cancel or displace the run that does the check; " + skippedPushFix
 		case differs != "" && canCancel(concurrency):
 			fix := eventConcurrencyFix
@@ -160,6 +166,37 @@ func skipsSuchAPush(job *yaml.Node) bool {
 // branch, as far as its condition and those of the jobs it needs show.
 func runsBothWays(jobs, job *yaml.Node) bool {
 	return runsFor(jobs, job, "pull_request", map[*yaml.Node]bool{}) && runsFor(jobs, job, "push", map[*yaml.Node]bool{})
+}
+
+// sharedAcrossRuns says whether a job that runs for one of the two events has its group shared
+// with a job that runs for the other. A job that skips a push off the default branch, or whose if:
+// requires the default branch, is not judged so.
+func sharedAcrossRuns(jobs, job *yaml.Node, group string) bool {
+	arms := conditionArms(job)
+	defaultOnly := len(arms) == 1 && slices.ContainsFunc(splitOutside(arms[0], "&&"), onDefault.MatchString)
+	if defaultOnly || skipsSuchAPush(job) || jobs == nil {
+		return false
+	}
+	pulls := runsFor(jobs, job, "pull_request", map[*yaml.Node]bool{})
+	pushes := runsFor(jobs, job, "push", map[*yaml.Node]bool{})
+	for i := 1; i < len(jobs.Content); i += 2 {
+		other := resolve(jobs.Content[i])
+		_, concurrency := entry(other, "concurrency")
+		theirs, grouped := groupOf(concurrency)
+		if other == job || !grouped || groupAsRead(theirs) != groupAsRead(group) {
+			continue
+		}
+		if (pulls && runsFor(jobs, other, "push", map[*yaml.Node]bool{})) || (pushes && runsFor(jobs, other, "pull_request", map[*yaml.Node]bool{})) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// groupAsRead is a group as it is matched: as text, with its whitespace removed.
+func groupAsRead(group string) string {
+	return asRead(strings.Join(strings.Fields(group), ""))
 }
 
 // runsFor says it of one event, "push" meaning a push off the default branch. A job is skipped
