@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- An exception naming a job or step no longer covers what stands before that job's or step's name on
+  a line where another one ends, as brackets allow; such a finding can newly be reported.
+
 ## 0.8.4 — 2027-01-02
 
 ### Changed

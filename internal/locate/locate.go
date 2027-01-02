@@ -34,12 +34,31 @@ type Workflow struct {
 type job struct {
 	id, name   string
 	start, end int
-	steps      []step
+	// after is the column the job begins at where another may end on its first line, else 0.
+	after int
+	steps []step
 }
 
 type step struct {
 	id, name   string
 	start, end int
+	after      int
+}
+
+// sharedBefore says whether the place is on a first line that something else may end on, before
+// the column begins at, or at no known column.
+func sharedBefore(line, column, start, after int) bool {
+	return after > 0 && line == start && column < after
+}
+
+// following is the column an entry of a collection begins at when one before it may end on its
+// line, which only brackets allow, else 0.
+func following(collection *yaml.Node, first bool, entry *yaml.Node) int {
+	if first || collection.Style&yaml.FlowStyle == 0 {
+		return 0
+	}
+
+	return entry.Column
 }
 
 // Find reads data and locates a 1-based line and column of it.
@@ -73,7 +92,7 @@ func Parse(data []byte) *Workflow {
 		}
 		seen[key.Line] = true
 
-		parsed := job{id: text(key), start: key.Line, end: nextLine(jobs, i, jobsLimit) - 1}
+		parsed := job{id: text(key), start: key.Line, end: nextLine(jobs, i, jobsLimit) - 1, after: following(jobs, i == 0, key)}
 		// A job written as an alias has its name, and no lines of steps of its own.
 		if body.Kind == yaml.AliasNode {
 			parsed.name = text(value(followed(body), "name"))
@@ -108,7 +127,7 @@ func steps(body *yaml.Node, jobLimit int) []step {
 		if i+1 < len(list.Content) {
 			end = list.Content[i+1].Line - 1
 		}
-		current := step{start: item.Line, end: end}
+		current := step{start: item.Line, end: end, after: following(list, i == 0, item)}
 		if item := followed(item); item.Kind == yaml.MappingNode {
 			current.id = text(value(item, "id"))
 			current.name = text(value(item, "name"))
@@ -158,7 +177,7 @@ func (w *Workflow) Within(line, column int, jobWanted, stepWanted string) bool {
 func (w *Workflow) jobAt(line, column int) (job, bool) {
 	for _, j := range w.jobs {
 		if line >= j.start && line <= j.end {
-			return j, !w.repeatedOutside(line, column, j.start, j.end)
+			return j, !sharedBefore(line, column, j.start, j.after) && !w.repeatedOutside(line, column, j.start, j.end)
 		}
 	}
 
@@ -168,7 +187,7 @@ func (w *Workflow) jobAt(line, column int) (job, bool) {
 func (w *Workflow) stepAt(j job, line, column int) (step, bool) {
 	for _, s := range j.steps {
 		if line >= s.start && line <= s.end {
-			return s, !w.repeatedOutside(line, column, s.start, s.end)
+			return s, !sharedBefore(line, column, s.start, s.after) && !w.repeatedOutside(line, column, s.start, s.end)
 		}
 	}
 
