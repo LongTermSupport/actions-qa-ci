@@ -92,7 +92,9 @@ holds it to the standard:
   full-run trigger and are allowed: the draft state (`github.event.pull_request.draft`) and where
   the branch lives (`github.event.pull_request.head.repo.fork`, `.full_name`). A job that does not need
   the gate, such as a publish job that needs the QA jobs and runs on a tag, is not judged
-  (`dbf.json`, `scoped-run-publish-jobs-not-judged`).
+  (`dbf.json`, `scoped-run-publish-jobs-not-judged`). Nor are the `if:` conditions of a job that
+  runs `actions-qa scope` itself: a later step there that decides on what started the run is not
+  reported, since QA work cannot be told from a comment, an upload or a deploy.
 - **Every stated trigger can fire.** When the record's `fullRun.triggers` names its triggers,
   `manual` needs `workflow_dispatch`, `scheduled` needs `schedule`, `release-pr` needs
   `pull_request`, `release-branch` needs `push`, and `release-tag` needs a `push` that admits tags; a trigger the workflow cannot

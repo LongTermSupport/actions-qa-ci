@@ -5,7 +5,8 @@
 // It places a line only when it can do so without guessing. Jobs that share a line, steps that
 // share a line, and a line inside a node that an alias repeats somewhere else cannot be told
 // apart by line, and then the part it cannot tell is left unplaced: an exception that names it
-// matches nothing, and the finding stays reported.
+// matches nothing, and the finding stays reported. So is what stands before a job's or a step's
+// beginning on a line where, inside brackets, another one ends.
 package locate
 
 import (

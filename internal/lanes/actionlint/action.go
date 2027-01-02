@@ -162,7 +162,7 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 		return nil, nil
 	}
 	var runs struct {
-		Using string    `yaml:"using"`
+		Using yaml.Node `yaml:"using"`
 		Steps yaml.Node `yaml:"steps"`
 	}
 	if followed(&action.Runs).Kind != yaml.MappingNode {
@@ -171,11 +171,15 @@ func compositeScripts(data []byte) ([]scriptStep, []fault) {
 	if err := action.Runs.Decode(&runs); err != nil {
 		return nil, []fault{faultAt(&action.Runs, "runs cannot be read: "+err.Error())}
 	}
+	using := followed(&runs.Using)
+	if using.Kind != 0 && using.Kind != yaml.ScalarNode {
+		return nil, []fault{faultAt(&runs.Using, "using is not a string")}
+	}
 	list := followed(&runs.Steps)
 	if list.Kind != 0 && !isNull(list) && list.Kind != yaml.SequenceNode {
 		return nil, []fault{faultAt(&runs.Steps, "steps is not a sequence")}
 	}
-	if !strings.EqualFold(runs.Using, "composite") {
+	if !strings.EqualFold(using.Value, "composite") {
 		return nil, nil
 	}
 

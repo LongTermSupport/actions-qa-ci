@@ -162,7 +162,9 @@ exception: it finds the root itself.
   share a line are not placed, and steps that share a line are placed in their job and in no step.
   A line inside an anchored node that an alias repeats in another job (or step), from the anchor
   itself on, belongs to both, so
-  it is placed in no job (or step). An exception that names what is not placed matches nothing there. An
+  it is placed in no job (or step). Where brackets let one job (or step) end on the line the next one
+  begins on, what stands before that beginning is not placed in the next one. An exception that names
+  what is not placed matches nothing there. An
   id that two jobs (or two steps of a job) share names neither. In a full run (no `-t`, no file named) an exception that covers no finding is
   itself a finding, `actionsqaci.staleException`, at its line in the record.
 - **`rules` shows the narrowing.** It reads the project record in the working directory, which is

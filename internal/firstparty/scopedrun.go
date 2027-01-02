@@ -209,7 +209,7 @@ func scopeSteps(body *yaml.Node) []string {
 var captured = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)=["']?\$\(`)
 
 // capturedAnswer is the variable that captures what actions-qa scope prints on the line, or
-// empty: of several substitutions, the one the command stands in.
+// empty: of several substitutions, the one still open where the command stands.
 func capturedAnswer(line string) string {
 	call := docsGateRun.FindStringIndex(line)
 	if call == nil || !runsGate(line) {
@@ -217,12 +217,31 @@ func capturedAnswer(line string) string {
 	}
 	name := ""
 	for _, m := range captured.FindAllStringSubmatchIndex(line, -1) {
-		if m[0] <= call[0] {
+		// The match of the call may begin at the substitution's own bracket, before m[1].
+		if m[0] <= call[0] && open(line[m[1]:max(m[1], call[0])]) {
 			name = line[m[2]:m[3]]
 		}
 	}
 
 	return name
+}
+
+// open says whether a substitution is still open after the text that follows its bracket.
+func open(text string) bool {
+	depth := 1
+	for _, r := range text {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		if depth == 0 {
+			return false
+		}
+	}
+
+	return true
 }
 
 // answerOutputs are the expressions that read, from a job that needs this one, each of its job

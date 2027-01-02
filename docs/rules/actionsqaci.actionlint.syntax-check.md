@@ -5,9 +5,10 @@
 A workflow file is valid GitHub Actions workflow syntax: every key is one the section allows, every
 required key is present, and no key or mapping is empty, duplicated or of the wrong type.
 
-In a composite action the rule reports only what stops its steps being read: `runs` that is not a
-mapping, `steps` that is not a sequence, a step that is not a mapping, and a `run` or `shell` that
-is not a string. The rest of an action file is not validated.
+In a composite action the rule reports only what stops its steps being read: a file or a `runs`
+that is not a mapping, a `using` that is not a string, `steps` that is not a sequence, a step that
+is not a mapping, and a `run` or `shell` that is not a string. The rest of an action file is not
+validated.
 
 ## Hazard
 
