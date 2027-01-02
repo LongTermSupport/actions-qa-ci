@@ -229,6 +229,17 @@ func TestEachExpressionOfACompositeActionIsJudgedByItself(t *testing.T) {
 		"one input twice in one expression": {oneStepAction(block+`echo "${{ github.head_ref || github.head_ref }}"`, bash), []string{"(script line 1, column 7)"}},
 		"in each of two steps":              {oneStepAction(block+`echo "`+title+`"`, bash+"    - run: "+block+"echo \""+title+"\"\n"+bash), []string{"action.yml:9:7", "action.yml:12:7"}},
 		"on each of two lines":              {oneStepAction(block+`echo "`+title+"\"\n        echo \""+title+`"`, bash), []string{"(script line 1, column 7)", "(script line 2, column 7)"}},
+		// A column counts characters, not bytes.
+		"after a letter of two bytes": {oneStepAction(block+`echo é "`+title+`"`, bash), []string{"(script line 1, column 9)"}},
+		// An opening inside a string literal is text of the expression that holds the literal.
+		"beside a literal holding an opening": {oneStepAction(block+`echo "${{ format('${{', github.event.issue.title) }}"`, bash), []string{"(script line 1, column 7)"}},
+		"after a literal holding an expression": {
+			oneStepAction(block+`echo "${{ format('${{ github.head_ref }}') }}" "`+title+`"`, bash), []string{"(script line 1, column 49)"},
+		},
+		"through an object filter":           {oneStepAction(block+`echo "${{ join(github.event.commits.*.message) }}"`, bash), []string{"(script line 1, column 7)"}},
+		"through brackets":                   {oneStepAction(block+`echo "${{ github.event['issue']['title'] }}"`, bash), []string{"(script line 1, column 7)"}},
+		"beside a literal holding a closing": {oneStepAction(block+`echo "${{ format('}}{0}', github.event.issue.title) }}"`, bash), []string{"(script line 1, column 7)"}},
+		"after one that never ends":          {oneStepAction(block+`echo "${{ github.head_ref" "`+title+`"`, bash), []string{"(script line 1, column 29)"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
@@ -358,6 +369,29 @@ func TestShellcheckIsNeededOnlyForAnActionWithARunStep(t *testing.T) {
 	}
 }
 
+// A key written as an alias of a key is the key it stands for.
+func TestAKeyWrittenAsAnAliasIsRead(t *testing.T) {
+	const head = "name: a\ndescription: d\nruns:\n  using: composite\n  steps:\n"
+	const title = "${{ github.event.issue.title }}"
+	for name, text := range map[string]string{
+		"uses": head + "    - &k uses: actions/cache@v4\n    - *k : " + githubScript + "\n      with:\n        script: core.info(\"" + title + "\")\n",
+		"script": head + "    - uses: " + githubScript + "\n      with:\n        &k script: core.info(1)\n    - uses: " + githubScript +
+			"\n      with:\n        *k : core.info(\"" + title + "\")\n",
+		"run": head + "    - &k run: echo hi\n      shell: bash\n    - *k : echo \"" + title + "\"\n      shell: bash\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
+			repository(t, map[string]string{workflowPath: cleanWorkflow, "action.yml": text})
+
+			got := runWith(t, realEnv(t, nil), "check", "-t", "shellcheck", "--format", "agent")
+
+			if got.code != cli.ExitFindings || strings.Count(got.stdout, "actionsqaci.actionlint.expression") != 1 {
+				t.Errorf("exit = %d, want %d with one expression finding; stdout %q, stderr %q", got.code, cli.ExitFindings, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
 // A script that is not a string is one fault, however the action's name is written.
 func TestAWorkflowsScriptThatIsNotAStringIsReportedOnce(t *testing.T) {
 	const sha = "@60a0d83039c74a4aee543508d2ffcb1c3799cdea"
@@ -421,6 +455,7 @@ func TestOrdinaryExpressionsInACompositeActionsScriptAreClean(t *testing.T) {
 		"a variable":                oneStepAction(`echo "${{ env.NAME }}"`, bash),
 		"the commit":                oneStepAction(`echo "${{ github.sha }}"`, bash),
 		"untrusted input in an env": oneStepAction(`echo "$TITLE"`, bash+"      env:\n        TITLE: ${{ github.event.issue.title }}\n"),
+		"untrusted input only named in a string literal": oneStepAction("|\n        "+`echo "${{ format('${{ github.head_ref }}') }}"`, bash),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))
