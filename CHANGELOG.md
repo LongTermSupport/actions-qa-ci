@@ -7,6 +7,8 @@
 - `actionsqaci.scopedRun` reads a script past the line where it chooses work by the scope answer, so
   an output written after that is seen: such a workflow is no longer wrongly reported, and one whose
   output the jobs needing the gate ignore can newly be.
+- `actionsqaci.scopedRun` no longer takes a `)` of a `case` pattern or of quoted text for the end of
+  the substitution that runs `actions-qa scope`, nor a quoted `(` for one that keeps it open.
 
 ## 0.8.6 — 2027-01-02
 
