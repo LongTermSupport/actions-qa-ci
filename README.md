@@ -94,7 +94,8 @@ integration is not enabled.
 ### The check command
 
 `actions-qa check` validates the project record, then runs the lanes (`actionlint`, which carries
-ShellCheck's findings; `shellcheck`, which checks the shell of composite actions; `firstParty`,
+ShellCheck's findings; `shellcheck`, which checks the scripts of composite actions, for shell
+faults and for untrusted input written into them; `firstParty`,
 which checks the record; and two guards against suppression,
 `inlineSuppression` and `nativeSuppressionConfig`, described below) over the files the project
 has and prints every finding. It must be run from the repository root, which holds `.git`: from

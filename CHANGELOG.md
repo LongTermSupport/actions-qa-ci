@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- Breaking: a composite action whose `run:` script writes input anyone can choose (an issue's title,
+  a branch name) into itself through `${{ }}` is now a finding,
+  `actionsqaci.actionlint.expression`. Pass the value through `env:` instead.
+
 ## 0.8.6 — 2027-01-02
 
 ### Fixed

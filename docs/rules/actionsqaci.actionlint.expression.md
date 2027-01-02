@@ -7,6 +7,9 @@ it is written, and uses operands of types the operator accepts. An expression in
 interpolate a context an outside contributor controls (an issue or pull request title, a branch
 name and the like); actionlint reports that as "potentially untrusted" under this identifier.
 
+In a composite action only that last part is reported, on the script of a `run:` step. The action's
+other expressions, and the input it gives an action it `uses:`, are not checked.
+
 ## Hazard
 
 An expression that does not type-check is wrong at run time, so a condition or a value is not what
