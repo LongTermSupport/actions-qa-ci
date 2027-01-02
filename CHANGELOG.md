@@ -6,14 +6,14 @@
 
 - Breaking: `actionsqaci.scopedRun` can newly fail. Each scope step of a job is judged by itself; a
   reading before the step, or in a step with `if: false`, is none; an answer carried to a job output
-  through `$GITHUB_ENV` or a captured variable must be read by the jobs that need the gate; only the
-  `NAME=value` words that expand it carry it; and in a job that chooses its own work by its scope
-  step, a later working step may not decide by itself on what started the run.
+  through `$GITHUB_ENV` or a captured variable must be read by the jobs that need the gate; and only
+  the `NAME=value` words that expand it carry it.
 
 ### Fixed
 
-- `actionsqaci.scopedRun` counts a reading of the answer by index (`outputs['scope']`), by a job
-  that also runs `actions-qa scope`, and of an answer captured by the script that asked for it.
+- `actionsqaci.scopedRun` counts a reading of the answer by index (`outputs['scope']`) and by a job
+  that also runs `actions-qa scope`, and follows an answer the calling script captured into a job
+  output that other jobs read.
 - An exception naming a job or step no longer covers what stands before that job's or step's name on
   a line where another one ends, as brackets allow; such a finding can newly be reported.
 

@@ -408,26 +408,6 @@ func TestAReaderOfAnAnswerIsCountedWhoeverAndHoweverItReads(t *testing.T) {
 	}
 }
 
-// A job that measures the change itself is held to the named triggers in the steps after it has
-// the answer, as a job that needs a gate is.
-func TestAStepThatDecidesByItselfInAJobWithItsOwnScopeStepIsAFinding(t *testing.T) {
-	cases := map[string]struct {
-		text     string
-		findings int
-	}{
-		"on the event":           {ownGate("a") + readsOwn + "      - if: github.event_name == 'push'\n        run: make everything\n", 1},
-		"preparing on the event": {"  a:\n    runs-on: ubuntu-latest\n    steps:\n      - if: github.event_name == 'pull_request'\n        run: git fetch origin \"$BASE\"\n      - id: gate\n        run: actions-qa scope --event pull_request >> \"$GITHUB_OUTPUT\"\n" + readsOwn, 0},
-		"printing on the event":  {ownGate("a") + readsOwn + "      - if: github.event_name == 'push'\n        run: echo pushed\n", 0},
-		"a gate that only gates": {ownGate("scope") + "      - if: github.event_name == 'push'\n        run: make note\n" + carried + work("test", "scope", "make test \"$SCOPE\""), 0},
-	}
-	for name, c := range cases {
-		parses(t, name, ownScope+c.text)
-		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
-			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
-		}
-	}
-}
-
 // parses fails the test on a fixture that is not YAML: the rule reads nothing from one, so a row
 // that expects no finding would prove nothing.
 func parses(t *testing.T, name, text string) {
