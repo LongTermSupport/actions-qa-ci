@@ -355,6 +355,34 @@ func TestTheAnswerIsFollowedToTheOutputThatCarriesIt(t *testing.T) {
 	}
 }
 
+// One word can write several outputs, one variable's name can begin another's, and a line can
+// capture more than the answer.
+func TestTheAnswerIsFollowedByWholeNamesAndLines(t *testing.T) {
+	const apart = "      - id: again\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo -e \"run=yes\\nseen=$SCOPE\" >> \"$GITHUB_OUTPUT\"\n"
+	const byEnv = "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo \"ANSWER=$SCOPE\" >> \"$GITHUB_ENV\"\n" + readsOwn + "    outputs:\n      scope: ${{ env.ANSWERED }}\n"
+	const captured = "  scope:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: |\n          now=$(date) answer=$(actions-qa scope --event pull_request)\n          echo \"kind=$answer\" >> \"$GITHUB_OUTPUT\"\n    outputs:\n      scope: ${{ steps.gate.outputs.kind }}\n"
+	const skips = "  test:\n    needs: scope\n    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+	output := func(key string) string {
+		return "    outputs:\n      scope: ${{ steps.again.outputs." + key + " }}\n"
+	}
+	reader := work("test", "scope", "make test \"$SCOPE\"")
+	cases := map[string]struct {
+		text     string
+		findings int
+	}{
+		"the later line of one word":          {ownGate("scope") + apart + output("seen") + reader, 0},
+		"the line of one word without it":     {ownGate("scope") + apart + output("run") + reader, 1},
+		"a variable whose name only begins":   {ownGate("scope") + byEnv + skips, 0},
+		"captured after another substitution": {captured + reader, 0},
+	}
+	for name, c := range cases {
+		parses(t, name, ownScope+c.text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
 // A job that needs a gate and measures the change itself as well still reads the gate's answer, and
 // one that reads it as an index reads it too.
 func TestAReaderOfAnAnswerIsCountedWhoeverAndHoweverItReads(t *testing.T) {
