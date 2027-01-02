@@ -20,7 +20,7 @@
     },
     {
       "id": "action-files-not-linted",
-      "description": "actionlint checks workflow files only. Of a composite action (action.yml) only the shell in its run: steps is checked, by the shellcheck lane, and the run names the action on standard error as checked that far; its expressions, inputs and uses: are linted by no lane until the zizmor backend (phase 4) arrives. The Dependabot file is discovered, named on standard error as unanalysed and analysed by no lane. actionsqaci.lintCoverage reports an action or workflow outside the default set, but not that a default-set action is partly linted."
+      "description": "actionlint checks workflow files only. Of a composite action (action.yml) only the scripts in its run: steps are checked, by the shellcheck lane, for shell faults and for untrusted input written into them, and the run names the action on standard error as checked that far; its other expressions, its inputs and uses: (an actions/github-script script among them) are linted by no lane until the zizmor backend (phase 4) arrives. The Dependabot file is discovered, named on standard error as unanalysed and analysed by no lane. actionsqaci.lintCoverage reports an action or workflow outside the default set, but not that a default-set action is partly linted."
     },
     {
       "id": "actionlint-runs-in-process",

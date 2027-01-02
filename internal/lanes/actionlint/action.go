@@ -25,10 +25,10 @@ type scriptStep struct {
 	column int
 }
 
-// LintAction runs the pinned ShellCheck over the shell in the run: steps of the composite action
-// at a repository-relative path. Each step is given to actionlint as the one step of a workflow,
-// so that expressions, shells and levels are read as they are for a workflow's step; only
-// ShellCheck's findings are kept, at the step's run key. A file that is no composite action has
+// LintAction checks the scripts in the run: steps of the composite action at a
+// repository-relative path. Each step is given to actionlint as the one step of a workflow, so
+// that expressions, shells and levels are read as they are for a workflow's step; ShellCheck's
+// findings and untrusted input written into a script are kept, at the step's run key. A file that is no composite action has
 // none, and one that is not YAML is actionsqaci.singleDocument's to report. What cannot be read
 // as runs, steps or a script is a syntax-check finding where it is.
 func LintAction(path string) (found []finding.Finding, err error) {
@@ -86,6 +86,11 @@ func LintAction(path string) (found []finding.Finding, err error) {
 				}
 			}
 		}
+		written, err := untrustedInScript(path, step)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, written...)
 	}
 	finding.Sort(found)
 
@@ -93,8 +98,8 @@ func LintAction(path string) (found []finding.Finding, err error) {
 }
 
 // ChecksShell says whether the lane has something to say about the file at a repository-relative
-// path: a composite action with a script ShellCheck reads, or with a part that cannot be read. A
-// file that cannot be opened has neither: the lane reports that.
+// path: a composite action with a script ShellCheck reads or one that holds an expression, or with
+// a part that cannot be read. A file that cannot be opened has neither: the lane reports that.
 func ChecksShell(path string) bool {
 	data, err := os.ReadFile(filepath.FromSlash(path))
 	if err != nil {
@@ -102,7 +107,10 @@ func ChecksShell(path string) bool {
 	}
 	steps, faults := compositeScripts(data)
 
-	return len(faults) > 0 || slices.ContainsFunc(steps, func(s scriptStep) bool { return isPosixShell(s.Shell) })
+	return len(faults) > 0 || slices.ContainsFunc(steps, func(s scriptStep) bool {
+		// A script of another shell is still read for the expressions written into it.
+		return isPosixShell(s.Shell) || strings.Contains(s.Run, "${{")
+	})
 }
 
 // isPosixShell says whether actionlint hands a step of this shell to ShellCheck; a step that
