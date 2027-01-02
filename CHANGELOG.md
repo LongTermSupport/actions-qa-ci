@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.11 — 2027-01-02
+
 ### Changed
 
 - Breaking: a composite action whose `uses`, `with`, `script`, `run` or `shell` key is written as a
