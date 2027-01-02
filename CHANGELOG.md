@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- `actionsqaci.scopedRun` reads a script past the line where it chooses work by the scope answer, so
+  an output written after that is seen: such a workflow is no longer wrongly reported, and one whose
+  output the jobs needing the gate ignore can newly be.
+
 ## 0.8.6 — 2027-01-02
 
 ### Fixed

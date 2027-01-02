@@ -799,7 +799,7 @@ func scriptReadsScope(script string, consults, names []string) scopeRead {
 					names = append(names, m[1])
 				}
 			case commandTest:
-				read.chooses = testChoosesWork(c, commands[n+1:], n == 0, lines[i+1:])
+				read.chooses = read.chooses || testChoosesWork(c, commands[n+1:], n == 0, lines[i+1:])
 			case commandPrint:
 				if pipedIntoWork(commands[n+1:]) {
 					read.chooses = true
@@ -811,9 +811,6 @@ func scriptReadsScope(script string, consults, names []string) scopeRead {
 				if strings.Contains(line, "GITHUB_OUTPUT") {
 					read.outputs = append(read.outputs, handed...)
 				}
-			}
-			if read.chooses {
-				return read
 			}
 		}
 	}
