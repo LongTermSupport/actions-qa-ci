@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.4 — 2027-01-02
+
 ### Changed
 
 - A composite action step whose `shell` cannot be read still has its script checked, so it can newly
