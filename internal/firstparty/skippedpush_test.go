@@ -7,6 +7,28 @@ import (
 	"github.com/LongTermSupport/actions-qa-ci/internal/firstparty"
 )
 
+// With no job skipping anything, a context that parts the two runs' groups is reported where a run
+// can be cancelled; an expression that only reads it leaves one group, which is right.
+func TestEventConcurrencyKeyWhereAContextPartsTheTwoRuns(t *testing.T) {
+	const both = "on: [push, pull_request]\n"
+	const jobs = "jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n"
+	for group, want := range map[string]int{
+		"qa-${{ github.workflow_ref }}":                                   1,
+		"qa-${{ github.workflow_sha }}":                                   1,
+		"qa-${{ github.event.action }}":                                   1,
+		"qa-${{ github.event.compare }}":                                  1,
+		"qa-${{ github.event.pusher.name }}":                              1,
+		"qa-${{ github.event.action == 'closed' && 'teardown' || 'ci' }}": 0,
+		"qa-${{ github.event.pusher.name || github.actor }}":              0,
+	} {
+		text := both + "concurrency:\n  group: " + group + "\n  cancel-in-progress: true\n" + jobs
+		got := runRule(t, firstparty.CheckEventConcurrencyKey, map[string]string{workflow: text})
+		if len(got) != want {
+			t.Errorf("%s: findings %v, want %d", group, got, want)
+		}
+	}
+}
+
 // Where a job skips a push off the default branch, that push run does not do the check, and in a
 // group it shares with the pull request it can cancel or displace the run that does. The one fix
 // given is to list only the default branch under push.
@@ -77,11 +99,21 @@ func TestEventConcurrencyKeyWhereAPushOffTheDefaultBranchIsSkipped(t *testing.T)
 		"main or a release branch":     {both + gated + other("github.ref == 'refs/heads/main' || github.ref_name == 'release'", "production"), 1},
 
 		// A context the two runs do not share keeps the groups apart.
-		"the workflow's ref":  {both + group("qa-${{ github.workflow_ref }}", "false") + gated, 0},
-		"the event's action":  {both + group("qa-${{ github.event.action }}", "false") + gated, 0},
-		"the workflow's sha":  {both + group("qa-${{ github.workflow_sha }}", "false") + gated, 0},
-		"the compare link":    {both + group("qa-${{ github.event.compare }}", "false") + gated, 0},
-		"who pushed":          {both + group("qa-${{ github.event.pusher.name }}", "false") + gated, 0},
+		"the workflow's ref": {both + group("qa-${{ github.workflow_ref }}", "false") + gated, 0},
+		"the event's action": {both + group("qa-${{ github.event.action }}", "false") + gated, 0},
+		"the workflow's sha": {both + group("qa-${{ github.workflow_sha }}", "false") + gated, 0},
+		"the compare link":   {both + group("qa-${{ github.event.compare }}", "false") + gated, 0},
+		"who pushed":         {both + group("qa-${{ github.event.pusher.name }}", "false") + gated, 0},
+		// Such a context parts the groups only where its own value is written into them.
+		"chosen by the event's action": {both + group("qa-${{ github.event.action == 'closed' && 'teardown' || 'ci' }}", "false") + gated, 1},
+		"the pusher or else the actor": {both + group("qa-${{ github.event.pusher.name || github.actor }}", "false") + gated, 1},
+
+		// A job that runs for one of the two keeps its report where its group is shared with a job
+		// that runs for the other.
+		"a push-only job in the guarded job's group": {both + gated + "    concurrency: production\n" + other("github.event_name != 'pull_request'", "production"), 1},
+		"a push-only job in its own group":           {both + gated + "    concurrency: production\n" + other("github.event_name != 'pull_request'", "elsewhere"), 0},
+		"a push-only job and a dependent one":        {both + gated + needing("scope", "github.actor != 'x'") + other("github.event_name != 'pull_request'", "production"), 2},
+
 		"the commit before":   {both + group("qa-${{ github.event.before }}", "false") + gated, 1},
 		"the workflow's name": {both + group("qa-${{ github.workflow }}", "false") + gated, 1},
 
