@@ -148,6 +148,49 @@ func TestARepeatedFlowNodeHoldsItsLastLine(t *testing.T) {
 	})
 }
 
+// Inside brackets a job, or a step, can end on the line where the next one's name stands: what is
+// before that name is not the next one's.
+func TestWhatEndsOnTheNextOnesLineIsNotTheNextOnes(t *testing.T) {
+	const jobs = `jobs: {one: {runs-on: linux,
+  steps: []}, two: {runs-on: linux,
+  steps: []}}
+`
+	const steps = `jobs:
+  one:
+    steps: [{id: a, run: x,
+      shell: bash}, {id: b,
+      run: y}]
+`
+	const block = `jobs:
+  one:
+    steps:
+      - id: a
+        run: x
+`
+	cases := []struct {
+		name, data   string
+		line, column int
+		job, step    string
+		want         bool
+	}{
+		{"before the next job's name", jobs, 2, 3, "two", "", false},
+		{"nor the one that ends there", jobs, 2, 3, "one", "", false},
+		{"at no known column", jobs, 2, 0, "two", "", false},
+		{"after the next job's name", jobs, 2, 20, "two", "", true},
+		{"before the next step", steps, 4, 7, "one", "b", false},
+		{"still the job's", steps, 4, 7, "one", "", true},
+		{"in the next step", steps, 4, 22, "one", "b", true},
+		{"a block job's key line", block, 2, 3, "one", "", true},
+		{"a block job's key line, column unknown", block, 2, 0, "one", "", true},
+		{"a block step's first line", block, 4, 7, "one", "a", true},
+	}
+	for _, c := range cases {
+		if got := locate.Parse([]byte(c.data)).Within(c.line, c.column, c.job, c.step); got != c.want {
+			t.Errorf("%s: Within(%d, %d, %q, %q) = %v, want %v", c.name, c.line, c.column, c.job, c.step, got, c.want)
+		}
+	}
+}
+
 func TestAnAnchorOutsideTheJobsPlacesTheirOwnLinesAll(t *testing.T) {
 	const outside = `env:
   WHERE: &pool linux
