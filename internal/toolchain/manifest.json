@@ -18,19 +18,19 @@
       }
     },
     "zizmor": {
-      "version": "1.33.1",
+      "version": "1.34.0",
       "assets": {
         "linux_amd64": {
-          "url": "https://files.pythonhosted.org/packages/da/a7/de6527426732bf3bb701fdbddb31e124dec00b861b98a9f5d39d0c735c9a/zizmor-1.33.1-py3-none-musllinux_1_2_x86_64.whl",
-          "archiveSha256": "05d49c0ba1ba20531b1abe24d839dac3a6d5600d81944547015195d7cfccf336",
-          "member": "zizmor-1.33.1.data/scripts/zizmor",
-          "binarySha256": "61483cd7a4dd044fcc1adc3809053079a7fe211db618b3371444ef5f38b3a3ef"
+          "url": "https://files.pythonhosted.org/packages/b7/f3/f8740baaf2d95be562f5ef61698c370234378b5af55d32ef38efd6354f34/zizmor-1.34.0-py3-none-musllinux_1_2_x86_64.whl",
+          "archiveSha256": "5cf1347d885a345438796554424d5a3cccf71e43047101ea613339d19debf942",
+          "member": "zizmor-1.34.0.data/scripts/zizmor",
+          "binarySha256": "f85ce9bff639dba627d6232eccf17dcc5afc1adb915e2fcaacf8a04f613b6494"
         },
         "linux_arm64": {
-          "url": "https://files.pythonhosted.org/packages/d6/20/2f658100b457113e61851df63f736531e62a2803cb7a1bb271a1239e6430/zizmor-1.33.1-py3-none-musllinux_1_2_aarch64.whl",
-          "archiveSha256": "3ed1dba4e9bbe590515a35359abbbe926c9cbd5f5fe52eb2f7e791250bdc536f",
-          "member": "zizmor-1.33.1.data/scripts/zizmor",
-          "binarySha256": "6d9d489190a0148fe245987f75f2c254c5d16e5daa4f63c269df2f4f1fe7b1b4"
+          "url": "https://files.pythonhosted.org/packages/b7/53/a027ac651255320844b5cd845c8072b149370291b626d90166a3e31d5757/zizmor-1.34.0-py3-none-musllinux_1_2_aarch64.whl",
+          "archiveSha256": "db3e944aa8946bcfc703096c6e6456bd8cad538279bfa586c31b314ed26c7a85",
+          "member": "zizmor-1.34.0.data/scripts/zizmor",
+          "binarySha256": "972e8408335be9e4a0fc8ae8d2c5a4794c40f122f65ad52c6674f8372912a227"
         }
       }
     }
