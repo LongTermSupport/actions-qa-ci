@@ -132,6 +132,8 @@ func TestAnUnreadableActionIsDescribedInTheFilesWords(t *testing.T) {
 		"runs that is a list":  {"name: a\ndescription: d\nruns: [composite]\n", "runs is not a mapping"},
 		"an action of a list":  {"- name: a\n", "the action is not a mapping"},
 		"an action of a value": {"composite\n", "the action is not a mapping"},
+		"a using of a list":    {"name: a\ndescription: d\nruns:\n  using: [composite]\n  steps: []\n", "using is not a string"},
+		"a using of a mapping": {"name: a\ndescription: d\nruns:\n  using: {a: b}\n", "using is not a string"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("ACTIONS_QA_CI_TOOLS_DIR", toolsDirectory(t))

@@ -72,6 +72,10 @@ func TestAFindingOnAnAnchorsOwnLineIsExcusedByNeitherJob(t *testing.T) {
 			if !openIn(stdout, "actionsqaci.actionlint.syntax-check") {
 				t.Errorf("exit = %d, want the finding on the anchor's line open; stdout %q, stderr %q", code, stdout, stderr)
 			}
+			// Job two has no exception: its finding shows the run reported what it found.
+			if !strings.Contains(stdout, "actionsqaci.arm64Runner job two ") {
+				t.Errorf("exit = %d, want job two's finding open; stdout %q, stderr %q", code, stdout, stderr)
+			}
 			if strings.Contains(stdout, "actionsqaci.arm64Runner job one ") {
 				t.Errorf("want job one's own key-line finding excepted still; stdout %q", stdout)
 			}
