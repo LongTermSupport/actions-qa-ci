@@ -50,8 +50,8 @@ func TestABackendFindingInARepeatedStepIsExcusedByNeitherJob(t *testing.T) {
 func TestAFindingOnAnAnchorsOwnLineIsExcusedByNeitherJob(t *testing.T) {
 	const head = "on: workflow_dispatch\npermissions: {}\njobs:\n  one:\n    runs-on: ubuntu-24.04\n"
 	cases := map[string]string{
-		"an anchored step": head + "    steps:\n      - &shared\n        name: nothing\n" +
-			"  two:\n    runs-on: ubuntu-24.04\n    steps:\n      - *shared\n",
+		"an anchored step": head + "    steps:\n      - &shared\n        name: nothing\n      - run: \"true\"\n" +
+			"  two:\n    runs-on: ubuntu-24.04\n    steps:\n      - *shared\n      - run: \"true\"\n",
 		"an anchored env": head + "    env: &shared\n      - FIRST\n    steps:\n      - run: \"true\"\n" +
 			"  two:\n    runs-on: ubuntu-24.04\n    env: *shared\n    steps:\n      - run: \"true\"\n",
 	}
