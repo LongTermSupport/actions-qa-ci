@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- An exception naming a job or step no longer covers what stands before that job's or step's name on
+  a line where another one ends, as brackets allow; such a finding can newly be reported.
+
 ## 0.8.4 — 2027-01-02
 
 ### Changed
@@ -21,8 +26,6 @@
   rules one of the two out: `!= 'pull_request'`, a tag, another event, `main` or `master`), unless
   another job writes the same group and runs for the other. Nor does it read a group as shared where
   one of the five contexts above keeps the two apart.
-- An exception naming a job or step no longer covers what stands before that job's or step's name on
-  a line where another one ends, as brackets allow; such a finding can newly be reported.
 
 ## 0.8.3 — 2027-01-01
 
