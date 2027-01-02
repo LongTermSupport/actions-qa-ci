@@ -279,6 +279,135 @@ func TestAScopeAnswerIsFollowedHoweverItIsPassedOn(t *testing.T) {
 	}
 }
 
+// A reading that can never have the answer is none: a step before the scope step, or one that
+// never runs.
+func TestAReadingThatCannotHaveTheAnswerIsNone(t *testing.T) {
+	const scope = "      - id: gate\n        run: actions-qa scope --event pull_request >> \"$GITHUB_OUTPUT\"\n"
+	const job = "  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+	const never = "      - if: false\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: make test SCOPE=\"$SCOPE\"\n"
+	cases := map[string]struct {
+		text     string
+		findings int
+	}{
+		"before the scope step":   {job + readsOwn + scope + readsNone, 1},
+		"after the scope step":    {job + scope + readsOwn, 0},
+		"in a step never run":     {job + scope + never, 1},
+		"in a step never run ${{": {job + scope + strings.Replace(never, "if: false", "if: ${{ false }}", 1), 1},
+		"beside a step never run": {job + scope + never + readsOwn, 0},
+	}
+	for name, c := range cases {
+		parses(t, name, ownScope+c.text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
+// Each scope step of a job is judged by itself.
+func TestEachScopeStepOfAJobIsJudged(t *testing.T) {
+	const second = "      - id: other\n        run: actions-qa scope --event push >> \"$GITHUB_OUTPUT\"\n"
+	const reads = "      - if: steps.other.outputs.scope == 'full'\n        run: make more\n"
+	const both = "    outputs:\n      scope: ${{ steps.gate.outputs.scope || steps.other.outputs.scope }}\n"
+	cases := map[string]struct {
+		text     string
+		findings int
+	}{
+		"the second is read by nothing": {ownGate("a") + second + readsOwn, 1},
+		"the first is read by nothing":  {ownGate("a") + second + reads, 1},
+		"both are read":                 {ownGate("a") + second + readsOwn + reads, 0},
+		"one output carries either":     {ownGate("a") + second + both + work("test", "a", "make test \"$SCOPE\""), 0},
+	}
+	for name, c := range cases {
+		parses(t, name, ownScope+c.text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
+// The answer is followed into a job output through $GITHUB_ENV or a variable that captured it, so
+// that the jobs that need the gate are the ones that must choose by it; and only the output the
+// answer is written to carries it.
+func TestTheAnswerIsFollowedToTheOutputThatCarriesIt(t *testing.T) {
+	const byEnv = "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo \"ANSWER=$SCOPE\" >> \"$GITHUB_ENV\"\n" + readsOwn + "    outputs:\n      scope: ${{ env.ANSWER }}\n"
+	const captured = "  scope:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: |\n          answer=$(actions-qa scope --event pull_request)\n          echo \"kind=$answer\" >> \"$GITHUB_OUTPUT\"\n          if [ \"$answer\" = full ]; then make all; fi\n    outputs:\n      scope: ${{ steps.gate.outputs.kind }}\n"
+	const apart = "      - id: again\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo \"run=yes\" \"seen=$SCOPE\" >> \"$GITHUB_OUTPUT\"\n"
+	const skips = "  test:\n    needs: scope\n    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+	output := func(key string) string {
+		return "    outputs:\n      scope: ${{ steps.again.outputs." + key + " }}\n"
+	}
+	cases := map[string]struct {
+		text     string
+		findings int
+	}{
+		"by the environment, unread by the rest": {ownGate("scope") + byEnv + skips, 1},
+		"by the environment, read":               {ownGate("scope") + byEnv + work("test", "scope", "make test \"$SCOPE\""), 0},
+		"captured, unread by the rest":           {captured + skips, 1},
+		"captured, read":                         {captured + work("test", "scope", "make test \"$SCOPE\""), 0},
+		"an output beside the answer":            {ownGate("scope") + apart + output("run") + work("test", "scope", "make test \"$SCOPE\""), 1},
+		"the output with the answer":             {ownGate("scope") + apart + output("seen") + work("test", "scope", "make test \"$SCOPE\""), 0},
+	}
+	for name, c := range cases {
+		parses(t, name, ownScope+c.text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
+// One word can write several outputs, one variable's name can begin another's, and a line can
+// capture more than the answer.
+func TestTheAnswerIsFollowedByWholeNamesAndLines(t *testing.T) {
+	const apart = "      - id: again\n        env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo -e \"run=yes\\nseen=$SCOPE\" >> \"$GITHUB_OUTPUT\"\n"
+	const byEnv = "      - env:\n          SCOPE: ${{ steps.gate.outputs.scope }}\n        run: echo \"ANSWER=$SCOPE\" >> \"$GITHUB_ENV\"\n" + readsOwn + "    outputs:\n      scope: ${{ env.ANSWERED }}\n"
+	const captured = "  scope:\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: |\n          now=$(date) answer=$(actions-qa scope --event pull_request)\n          echo \"kind=$answer\" >> \"$GITHUB_OUTPUT\"\n    outputs:\n      scope: ${{ steps.gate.outputs.kind }}\n"
+	const skips = "  test:\n    needs: scope\n    if: needs.scope.outputs.scope != 'docs' && !cancelled()\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+	output := func(key string) string {
+		return "    outputs:\n      scope: ${{ steps.again.outputs." + key + " }}\n"
+	}
+	reader := work("test", "scope", "make test \"$SCOPE\"")
+	cases := map[string]struct {
+		text     string
+		findings int
+	}{
+		"the later line of one word":          {ownGate("scope") + apart + output("seen") + reader, 0},
+		"the line of one word without it":     {ownGate("scope") + apart + output("run") + reader, 1},
+		"a variable whose name only begins":   {ownGate("scope") + byEnv + skips, 0},
+		"captured after another substitution": {captured + reader, 0},
+	}
+	for name, c := range cases {
+		parses(t, name, ownScope+c.text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
+// A job that needs a gate and measures the change itself as well still reads the gate's answer, and
+// one that reads it as an index reads it too.
+func TestAReaderOfAnAnswerIsCountedWhoeverAndHoweverItReads(t *testing.T) {
+	reader := func(expression string) string {
+		return "  test:\n    needs: scope\n    runs-on: ubuntu-latest\n    steps:\n      - id: gate\n        run: actions-qa scope --event pull_request >> \"$GITHUB_OUTPUT\"\n" + readsOwn +
+			"      - env:\n          SCOPE: ${{ " + expression + " }}\n        run: make test \"$SCOPE\"\n"
+	}
+	cases := map[string]struct {
+		text     string
+		findings int
+	}{
+		"a reader with its own scope step": {gate("scope") + reader("needs.scope.outputs.scope"), 0},
+		"one that reads something else":    {gate("scope") + reader("needs.scope.outputs.other"), 1},
+		"a plain reader":                   {gate("scope") + work("test", "scope", "make test \"$SCOPE\""), 0},
+		"an index of the answer":           {gate("scope") + strings.Replace(work("test", "scope", "make test \"$SCOPE\""), "needs.scope.outputs.scope", "needs.scope.outputs['scope']", 1), 0},
+		"an index of something else":       {gate("scope") + strings.Replace(work("test", "scope", "make test \"$SCOPE\""), "needs.scope.outputs.scope", "needs.scope.outputs['other']", 1), 1},
+	}
+	for name, c := range cases {
+		parses(t, name, ownScope+c.text)
+		if got := runRule(t, firstparty.CheckScopedRun(everything), map[string]string{workflow: ownScope + c.text}); len(got) != c.findings {
+			t.Errorf("%s: findings %v, want %d", name, got, c.findings)
+		}
+	}
+}
+
 // parses fails the test on a fixture that is not YAML: the rule reads nothing from one, so a row
 // that expects no finding would prove nothing.
 func parses(t *testing.T, name, text string) {

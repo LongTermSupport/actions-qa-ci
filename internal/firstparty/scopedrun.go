@@ -152,12 +152,18 @@ func scopeReadFindings(jobs *yaml.Node, gates map[string]docsGate, file string, 
 			continue
 		}
 		body := dotted(jobs.Content[i+1])
-		own, outputs := scopeSteps(body), answerOutputs(id, body)
-		// Where the answer is carried and other jobs need this one, the gate's own reading does
-		// not speak for them, however they skip on it or whether they do at all.
-		forOthers := len(outputs) > 0 && neededByAny(jobs, id)
-		if !forOthers && slices.ContainsFunc(own, func(c string) bool { return jobReadsScope(body, c) }) ||
-			slices.ContainsFunc(outputs, func(c string) bool { return readsScope(jobs, gates, c) }) ||
+		// Each scope step is judged by itself.
+		unread := func(own string) bool {
+			outputs := answerOutputs(id, body, own)
+			// Where the answer is carried and other jobs need this one, the gate's own reading does
+			// not speak for them, however they skip on it or whether they do at all.
+			forOthers := len(outputs) > 0 && neededByAny(jobs, id)
+
+			return !(!forOthers && jobReadsScope(body, own) ||
+				slices.ContainsFunc(outputs, func(c string) bool { return readsScope(jobs, c) }))
+		}
+		own := scopeSteps(body)
+		if len(own) > 0 && !slices.ContainsFunc(own, unread) ||
 			(gate.consult != "" && allIndivisible(jobs, id, gate.consult, file, fullRun)) {
 			continue
 		}
@@ -199,29 +205,66 @@ func scopeSteps(body *yaml.Node) []string {
 	return consults
 }
 
+// captured matches a variable that takes what a command substitution prints.
+var captured = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)=["']?\$\(`)
+
+// capturedAnswer is the variable that captures what actions-qa scope prints on the line, or
+// empty: of several substitutions, the one the command stands in.
+func capturedAnswer(line string) string {
+	call := docsGateRun.FindStringIndex(line)
+	if call == nil || !runsGate(line) {
+		return ""
+	}
+	name := ""
+	for _, m := range captured.FindAllStringSubmatchIndex(line, -1) {
+		if m[0] <= call[0] {
+			name = line[m[2]:m[3]]
+		}
+	}
+
+	return name
+}
+
 // answerOutputs are the expressions that read, from a job that needs this one, each of its job
-// outputs that holds the answer: a scope step's output, or one a later step wrote it into again.
-func answerOutputs(id string, body *yaml.Node) []string {
-	consults := scopeSteps(body)
+// outputs that holds the answer of one scope step, named by the expression own: the step's output,
+// one a later step wrote it into again, or the variable of $GITHUB_ENV that holds it.
+func answerOutputs(id string, body *yaml.Node, own string) []string {
+	consults := []string{own}
 	var carried []string // variables a step wrote to $GITHUB_ENV from the answer
 	for _, step := range jobSteps(body) {
 		_, run := entry(step, "run")
 		if run == nil || run.Kind != yaml.ScalarNode {
 			continue
 		}
-		read := scriptReadsScope(run.Value, consults, append(append(envNames(body, consults), envNames(step, consults)...), carried...))
+		_, stepID := entry(step, "id")
+		identified := stepID != nil && stepID.Kind == yaml.ScalarNode && stepID.Value != ""
+		names := append(append(envNames(body, consults), envNames(step, consults)...), carried...)
+		if identified && own == "steps."+stepID.Value+".outputs.scope" {
+			for _, line := range scriptLines(run.Value) {
+				if name := capturedAnswer(line); name != "" {
+					names = append(names, name)
+				}
+			}
+		}
+		read := scriptReadsScope(run.Value, consults, names)
 		carried = append(carried, read.env...)
-		if _, stepID := entry(step, "id"); stepID != nil && stepID.Kind == yaml.ScalarNode && stepID.Value != "" {
+		if identified {
 			for _, key := range read.outputs {
 				consults = append(consults, "steps."+stepID.Value+".outputs."+key)
 			}
 		}
 	}
+	// A variable is read by its whole name: env.S is not what env.SHA reads.
+	var variables []*regexp.Regexp
+	for _, name := range append(envNames(body, consults), carried...) {
+		variables = append(variables, regexp.MustCompile(`env\.`+regexp.QuoteMeta(name)+`($|[^A-Za-z0-9_-])`))
+	}
 
 	var outputs []string
 	if _, written := entry(body, "outputs"); written != nil && written.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(written.Content); i += 2 {
-			if mentionsAny(written.Content[i+1], consults) {
+			value := resolve(written.Content[i+1])
+			if mentionsAny(value, consults) || slices.ContainsFunc(variables, func(v *regexp.Regexp) bool { return v.MatchString(compact(value.Value)) }) {
 				outputs = append(outputs, "needs."+id+".outputs."+written.Content[i].Value)
 			}
 		}
@@ -266,12 +309,11 @@ func dotted(node *yaml.Node) *yaml.Node {
 	return &copied
 }
 
-func readsScope(jobs *yaml.Node, gates map[string]docsGate, consult string) bool {
+// readsScope says whether the work of some job chooses by the expression, whether or not that job
+// measures the change itself as well.
+func readsScope(jobs *yaml.Node, consult string) bool {
 	for i := 0; i+1 < len(jobs.Content); i += 2 {
-		if _, isGate := gates[jobs.Content[i].Value]; isGate {
-			continue
-		}
-		if jobReadsScope(resolve(jobs.Content[i+1]), consult) {
+		if jobReadsScope(dotted(jobs.Content[i+1]), consult) {
 			return true
 		}
 	}
@@ -360,17 +402,26 @@ func jobReadsScope(body *yaml.Node, consult string) bool {
 			stepList = append(stepList, resolve(step))
 		}
 	}
-	if _, uses := entry(body, "uses"); uses != nil {
-		if _, with := entry(body, "with"); with != nil && mentionsAny(with, consults) {
+	// The output of a step of this job is there only for the steps after it.
+	after, own := stepsAfter(stepList, consult)
+	if own {
+		stepList = after
+	} else {
+		if _, uses := entry(body, "uses"); uses != nil {
+			if _, with := entry(body, "with"); with != nil && mentionsAny(with, consults) {
+				return true
+			}
+		}
+		if _, condition := entry(body, "if"); condition != nil && choosesWork(resolve(condition).Value, consults) && jobDoesWork(body, stepList) {
 			return true
 		}
-	}
-	if _, condition := entry(body, "if"); condition != nil && choosesWork(resolve(condition).Value, consults) && jobDoesWork(body, stepList) {
-		return true
 	}
 
 	var carried []string // variables a step wrote to $GITHUB_ENV from the scope
 	for _, step := range stepList {
+		if neverRuns(step) {
+			continue
+		}
 		if _, condition := entry(step, "if"); condition != nil && choosesWork(resolve(condition).Value, consults) && stepDoesWork(step) {
 			return true
 		}
@@ -398,6 +449,29 @@ func jobReadsScope(body *yaml.Node, consult string) bool {
 	}
 
 	return false
+}
+
+// stepsAfter are the steps that follow the one whose scope output the expression reads, and
+// whether it reads one of these steps at all.
+func stepsAfter(steps []*yaml.Node, consult string) ([]*yaml.Node, bool) {
+	for i, step := range steps {
+		if _, id := entry(step, "id"); id != nil && id.Kind == yaml.ScalarNode && consult == "steps."+id.Value+".outputs.scope" {
+			return steps[i+1:], true
+		}
+	}
+
+	return nil, false
+}
+
+// neverRuns says whether a step's condition is written as false.
+func neverRuns(step *yaml.Node) bool {
+	_, condition := entry(step, "if")
+	if condition == nil {
+		return false
+	}
+	written := compact(resolve(condition).Value)
+
+	return written == "false" || written == "${{false}}"
 }
 
 // stepDoesWork says whether a step does more than prepare and print: it runs an action that is not
@@ -711,7 +785,7 @@ func scriptReadsScope(script string, consults, names []string) scopeRead {
 				if pipedIntoWork(commands[n+1:]) {
 					read.chooses = true
 				}
-				handed := assignedIn(c.text)
+				handed := handedOn(c.text, names)
 				if strings.Contains(line, "GITHUB_ENV") {
 					read.env = append(read.env, handed...)
 				}
@@ -728,9 +802,28 @@ func scriptReadsScope(script string, consults, names []string) scopeRead {
 	return read
 }
 
-// assignedIn are the names a printed NAME=value text assigns.
-func assignedIn(text string) []string {
+var (
+	// shellWord matches one word of a command, quotes and all.
+	shellWord = regexp.MustCompile(`(?:[^\s"']+|"[^"]*"|'[^']*')+`)
+	// namedWord matches a word that is itself NAME=value.
+	namedWord = regexp.MustCompile(`^["']?([A-Za-z_][A-Za-z0-9_]*)=`)
+)
+
+// handedOn are the names a print hands the scope on in: those of its NAME=value words that expand
+// it, a word holding several lines (echo -e "a=1\nb=$X") being read line by line, or, where none
+// does (a printf whose format names them), every name the text assigns.
+func handedOn(text string, names []string) []string {
 	var out []string
+	for _, word := range shellWord.FindAllString(text, -1) {
+		for _, written := range strings.Split(strings.ReplaceAll(word, `\n`, "\n"), "\n") {
+			if m := namedWord.FindStringSubmatch(written); m != nil && refersTo(written, names) {
+				out = append(out, m[1])
+			}
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
 	for _, m := range assigned.FindAllStringSubmatch(text, -1) {
 		out = append(out, m[1])
 	}
