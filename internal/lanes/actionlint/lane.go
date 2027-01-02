@@ -86,6 +86,11 @@ func Lint(path string) ([]finding.Finding, error) {
 		return nil, err
 	}
 
+	found, err = withOtherCaseGithubScripts(path, found)
+	if err != nil {
+		return nil, err
+	}
+
 	return withoutPowerShell(path, found)
 }
 

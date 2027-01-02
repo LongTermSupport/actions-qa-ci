@@ -56,7 +56,16 @@ func LintAction(path string) (found []finding.Finding, err error) {
 		}
 		found = append(found, f)
 	}
-	if len(steps) == 0 {
+	for _, step := range steps {
+		written, err := untrustedInScript(path, step)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, written...)
+	}
+	// ShellCheck is asked for only where there is shell for it to read.
+	shell := slices.DeleteFunc(steps, func(s scriptStep) bool { return s.Run == "" })
+	if len(shell) == 0 {
 		finding.Sort(found)
 
 		return found, nil
@@ -68,15 +77,7 @@ func LintAction(path string) (found []finding.Finding, err error) {
 	}
 	defer run.close()
 
-	for _, step := range steps {
-		written, err := untrustedInScript(path, step)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, written...)
-		if step.Run == "" {
-			continue
-		}
+	for _, step := range shell {
 		content, err := json.Marshal(map[string]any{
 			"on":   "push",
 			"jobs": map[string]any{"action": map[string]any{"runs-on": "ubuntu-latest", "steps": []scriptStep{step}}},
@@ -125,7 +126,7 @@ func ChecksShell(path string) bool {
 	return len(faults) > 0 || slices.ContainsFunc(steps, func(s scriptStep) bool {
 		// A script of another shell, or of another language, is still read for the expressions
 		// written into it.
-		return (s.Run != "" && isPosixShell(s.Shell)) || strings.Contains(s.written(), "${{")
+		return s.script != "" || isPosixShell(s.Shell) || strings.Contains(s.Run, "${{")
 	})
 }
 
@@ -258,6 +259,9 @@ func readStep(node *yaml.Node) (scriptStep, []fault) {
 // scriptInput is the script input of a step, as its key and value are written.
 type scriptInput struct{ key, value *yaml.Node }
 
+// githubScriptAction is how a step that uses actions/github-script begins its uses:.
+const githubScriptAction = "actions/github-script@"
+
 // githubScriptOf is the script a step hands to actions/github-script, or nil for any other step.
 // Names of actions and of inputs are read in any case, as GitHub reads them.
 func githubScriptOf(step *yaml.Node) (*scriptInput, []fault) {
@@ -270,9 +274,8 @@ func githubScriptOf(step *yaml.Node) (*scriptInput, []fault) {
 			with = followed(step.Content[i+1])
 		}
 	}
-	const action = "actions/github-script@"
 	if uses == nil || with == nil || with.Kind != yaml.MappingNode ||
-		len(uses.Value) < len(action) || !strings.EqualFold(uses.Value[:len(action)], action) {
+		len(uses.Value) < len(githubScriptAction) || !strings.EqualFold(uses.Value[:len(githubScriptAction)], githubScriptAction) {
 		return nil, nil
 	}
 	for i := 0; i+1 < len(with.Content); i += 2 {

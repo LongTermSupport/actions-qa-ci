@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- Breaking: a workflow that writes input anyone can choose into the `script` of
+  `actions/github-script` written in another case (`Actions/GitHub-Script@…`) is now a finding,
+  `actionsqaci.actionlint.expression`, as it is where the name is in lower case.
+
+### Fixed
+
+- A composite action with no `run:` step no longer needs ShellCheck.
+- A composite action whose `actions/github-script` script holds no expression is no longer named as
+  analysed by no lane.
+
 ## 0.8.9 — 2027-01-02
 
 ### Changed
